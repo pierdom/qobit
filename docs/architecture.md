@@ -19,6 +19,7 @@ refactor moves a responsibility, update the table below in the same PR.
         ├── lyrics_controller.py lyrics lookup, line, prefetch, retry, offset
         ├── gapless.py           the next track queued in mpv, mpv moving on to it
         ├── menu_controller.py   the `i` / `g` menus: what is focused, the choice
+        ├── now_playing_details.py the playing track's album and artist bio
         └── (poll loop, play/stop, transport: still in app.py, see below)
         │
  no Textual below this line (importable and testable on their own)
@@ -89,6 +90,7 @@ each can be tested without the UI. Done, in merge order:
 | Session persistence | `session.py` (`save_player`, `save_queue`, `load`) | the `_restoring` guard, applying a `Session` to the reactives |
 | The `i` / `g` menus | `ui/menu_controller.py` | the two key actions, `open_artist`, `toggle_*` |
 | Playback tab widgets | `screens/timeline.py` (section rules, rows), `screens/now_playing.py` (the hero) | `QueueView` (layout, reconcile) |
+| Playing track's album and artist bio | `ui/now_playing_details.py` | `_fetch_now_playing_album` (one line), the two reactives |
 
 The transport
 actions and `_play_stream` stay in the app: they are thin glue over the player

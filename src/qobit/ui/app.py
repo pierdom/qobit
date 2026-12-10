@@ -62,7 +62,7 @@ from ..config import (
 from ..config import set_image_mode as save_image_mode
 from ..library import Change, Library, LibraryError
 from ..lyrics import Lyrics
-from ..qobuz.client import AuthExpiredError, QobuzClient, QobuzError
+from ..qobuz.client import AuthExpiredError, QobuzClient
 from ..qobuz.models import Album, Artist, NoStreamError, StreamUrl, Track
 from ..qobuz.streams import StreamResolver
 from ..qobuz.suggestions import SuggestionService
@@ -83,6 +83,7 @@ from .nav import (
     page_screens,
     tab_label,
 )
+from .now_playing_details import NowPlayingDetails
 from .play_context import UNPLAYABLE, ConnectPlayContext, LocalPlayContext, unplayable_notice
 from .screens.albums import AlbumsView
 from .screens.artists import ArtistsView
@@ -438,6 +439,10 @@ class QobitApp(App[None]):
             self,  # type: ignore[arg-type]
             next_track=lambda: self.next_track() if self.is_local else None,
             flash=self._flash_status,
+        )
+        self.details = NowPlayingDetails(
+            self,
+            client=lambda: self._client,
         )
         self.menu = MenuController(
             self,  # type: ignore[arg-type]
@@ -1401,37 +1406,8 @@ class QobitApp(App[None]):
         if gen == self._play_gen:
             self.signal = result
 
-    @work
-    async def _fetch_now_playing_album(self, track: Track) -> None:
-        """Pull the full album for the now-playing track so the Queue's Now
-        Playing block can show year/genre/label/hi-res. Best-effort: a failure
-        just leaves the extra metadata blank."""
-        if not track.album_id:
-            return
-        try:
-            data = await self._client.get_album(track.album_id)
-        except QobuzError:
-            return
-        # Bail if the track changed while the album was loading.
-        if self.now_playing is None or self.now_playing.id != track.id:
-            return
-        album = Album.from_api(data)
-        self.now_playing_album = album
-        if album.artist_id:
-            self._fetch_now_playing_bio(track, album.artist_id)
-
-    @work
-    async def _fetch_now_playing_bio(self, track: Track, artist_id: str) -> None:
-        """Pull the now-playing artist's biography for the Now Playing hero.
-        Best-effort: a failure or missing bio just leaves the space empty.
-        Uses albums_limit=1 since only the bio is needed."""
-        try:
-            data = await self._client.get_artist(artist_id, albums_limit=1)
-        except QobuzError:
-            return
-        if self.now_playing is None or self.now_playing.id != track.id:
-            return
-        self.now_playing_bio = Artist.from_api(data).biography or ""
+    def _fetch_now_playing_album(self, track: Track) -> None:
+        self.details.fetch(track)
 
     # ── media key sync ───────────────────────────────────────────────────────
 
