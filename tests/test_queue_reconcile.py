@@ -12,7 +12,8 @@ import random
 import pytest
 
 from qobit.qobuz.models import Track
-from qobit.ui.screens.queue import QueueView, SectionHeader, TimelineRow
+from qobit.ui.screens.queue import QueueView
+from qobit.ui.screens.timeline import SectionHeader, TimelineRow
 
 POOL = [
     Track(id=str(i), title=f"T{i}", artist="A", album="B", album_id="1", duration=60)

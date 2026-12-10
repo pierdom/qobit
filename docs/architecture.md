@@ -18,6 +18,7 @@ refactor moves a responsibility, update the table below in the same PR.
         ├── play_context.py     timeline/cursor writers (local or Connect)
         ├── lyrics_controller.py lyrics lookup, line, prefetch, retry, offset
         ├── gapless.py           the next track queued in mpv, mpv moving on to it
+        ├── menu_controller.py   the `i` / `g` menus: what is focused, the choice
         └── (poll loop, play/stop, transport: still in app.py, see below)
         │
  no Textual below this line (importable and testable on their own)
@@ -25,8 +26,8 @@ refactor moves a responsibility, update the table below in the same PR.
    qobuz/      API client, models, stream resolution, radio and mixes, OAuth
    connect/    Qobuz Connect renderer (protocol, session, queue mirror)
    lyrics/     LRC parsing, matching, cache, providers, service
-   library (favourites in memory), library_cache (on disk), config, store,
-   token_store, account_data, _fs, doctor
+   library (favourites in memory), library_cache (on disk), session (last
+   track and queue), config, store, token_store, account_data, _fs, doctor
 ```
 
 The shared look (themes, nav, transport bar, art, list widgets, row mixins)
@@ -46,7 +47,7 @@ of the app, `screens/`, `qobuz/`, `config` or the state modules there.
 | Lyrics, offset, lookup/retry/prefetch state | `lyrics_controller.py` | widgets via `app.lyrics`, `lyrics_offset`; reactives `lyrics_status/line/version` stay on the app |
 | Favourites, followed artists, playlists | `library.py` `Library` (`app.library`): loading, toggling, background refresh; disk copy in `library_cache` | screens via `app.library.tracks`, `track_ids`, `albums`, `artists`, `playlists` |
 | Session token | `token_store` (keyring, else `config.json`) | `QobuzClient` |
-| Persistent runtime state | `store` (player/queue JSON in `DATA_DIR`) | the app at start and on change |
+| What a restart brings back (last track, position, queue) | `session.py` over `store` (player/queue JSON in `DATA_DIR`) | the app at start and on change |
 
 ## Playback, end to end
 
@@ -85,8 +86,11 @@ each can be tested without the UI. Done, in merge order:
 | Grid navigation and lazy cards | `ui/widgets/grid.py` (`GridNav`), cards in `screens/cards.py` | the Albums, Artists, Playlists tabs and the artist page |
 | Library (favourites, playlists) | `library.py` | `toggle_*` (flash), `_on_library_change` (redraws tabs and hearts) |
 | Gapless state and logic | `ui/gapless.py` | `step_to_next` (cursor + transport), `next_track`, `is_local`, `extend_timeline` |
+| Session persistence | `session.py` (`save_player`, `save_queue`, `load`) | the `_restoring` guard, applying a `Session` to the reactives |
+| The `i` / `g` menus | `ui/menu_controller.py` | the two key actions, `open_artist`, `toggle_*` |
+| Playback tab widgets | `screens/timeline.py` (section rules, rows), `screens/now_playing.py` (the hero) | `QueueView` (layout, reconcile) |
 
-Next: the context menu. The transport
+The transport
 actions and `_play_stream` stay in the app: they are thin glue over the player
 and the play contexts. A step is done when the app only wires the collaborator
 and its tests run without a `QobitApp`.

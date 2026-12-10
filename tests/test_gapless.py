@@ -14,52 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 from album_pages import wait_until
+from factories import FakePlayer
+from factories import stream as _stream
+from factories import track as _track
 
-from qobit.qobuz.models import StreamUrl, Track
-
-
-def _track(name: str) -> Track:
-    return Track(id=name, title=name, artist="A", album="B", album_id="1", duration=200)
-
-
-def _stream(name: str, sample: bool = False) -> StreamUrl:
-    return StreamUrl(f"url-{name}", 6, 44100.0, 16, sample=sample)
-
-
-class FakePlayer:
-    def __init__(self) -> None:
-        self.gen = 1
-        self.running = True
-        self.appended: list[str] = []
-        self.cleared: list[int] = []
-        self.played: list[str] = []
-
-    def snapshot(self) -> tuple[int, bool]:
-        return self.gen, self.running
-
-    def append(self, url: str, gen: int) -> bool:
-        if gen != self.gen:
-            return False
-        self.appended.append(url)
-        return True
-
-    def clear_next(self, gen: int) -> None:
-        self.cleared.append(gen)
-
-    def play(self, url: str, start: float = 0.0) -> None:
-        self.played.append(url)
-        self.gen += 1  # what stop() does
-        self.running = True
-
-    def stop(self) -> None:
-        self.gen += 1
-        self.running = False
-
-    def get_property(self, _name: str):
-        return None
-
-    def __getattr__(self, name: str):  # set_volume, seek, ...: not under test
-        return lambda *a, **k: None
+from qobit.qobuz.models import Track
 
 
 @pytest.fixture

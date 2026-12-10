@@ -5,35 +5,11 @@ from __future__ import annotations
 
 import asyncio
 
-from qobit.qobuz.models import StreamUrl, Track
+from factories import FakePlayer
+from factories import stream as _stream
+from factories import track as _track
+
 from qobit.ui.gapless import GaplessQueue
-
-
-def _track(name: str) -> Track:
-    return Track(id=name, title=name, artist="A", album="B", album_id="1", duration=200)
-
-
-def _stream(name: str, sample: bool = False) -> StreamUrl:
-    return StreamUrl(f"url-{name}", 6, 44100.0, 16, sample=sample)
-
-
-class Player:
-    def __init__(self):
-        self.gen, self.running = 1, True
-        self.appended: list[str] = []
-        self.cleared: list[int] = []
-
-    def snapshot(self):
-        return self.gen, self.running
-
-    def append(self, url, gen):
-        if gen != self.gen:
-            return False
-        self.appended.append(url)
-        return True
-
-    def clear_next(self, gen):
-        self.cleared.append(gen)
 
 
 class Streams:
@@ -82,7 +58,7 @@ class Host:
 
 
 def _make():
-    host, player, streams = Host(), Player(), Streams()
+    host, player, streams = Host(), FakePlayer(), Streams()
 
     async def radio(seed):
         return [_track("R1")]

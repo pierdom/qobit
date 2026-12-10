@@ -3,483 +3,32 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections import defaultdict, deque
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, VerticalScroll
-from textual.content import Content
+from textual.containers import Container, Horizontal
 from textual.css.query import NoMatches
 from textual.events import Resize
 from textual.geometry import Size
 from textual.widget import Widget
-from textual.widgets import Label, ListItem, ListView, Static
-from textual_image.widget import TGPImage
+from textual.widgets import ListItem, ListView
 
 from ...qobuz.models import Track
-from .._images import fetch_image
-from .._now_playing import (
-    GUTTER_NUM,
-    gutter,
-    heart_suffix,
-    meta_indent,
-    plain_if_highlighted,
-    playing_content,
-    playing_icon,
-    track_live,
-)
-from .._utils import focus_later, qapp, readout, status_line, strip_html
-from ..widgets.art import Art, square_width
+from .._utils import focus_later, qapp, readout, status_line
 from ..widgets.lists import TrackListView
 from ..widgets.lyrics import LyricsView
-from ..widgets.transport import signal_parts
+from .now_playing import NowPlayingHero
+from .timeline import SectionHeader, TimelineRow, total_time
 
 if TYPE_CHECKING:
     from ..app import QobitApp
 
 
-# One gutter for the whole timeline (↺ history, ▶ now, numbered Up Next), so
-# every row's text starts in the same column.
-_GUTTER = GUTTER_NUM
-
 # Up Next rows mounted past the playing one; the rest mount as the cursor or
 # the scroll nears them (see QueueView._reconcile).
 _UP_NEXT_PAGE = 60
-
-
-def _meta(t: Track) -> str:
-    return f"{meta_indent(_GUTTER)}{t.album}"
-
-
-def _total(tracks: list[Track]) -> str:
-    """Playing time of ``tracks`` (m:ss, h:mm:ss from an hour), "" if unknown."""
-    secs = sum(t.duration for t in tracks)
-    h, rest = divmod(secs, 3600)
-    m, sec = divmod(rest, 60)
-    return "" if not secs else f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
-
-
-class SectionHeader(ListItem):
-    """A non-selectable, full-width divider labelling a queue section.
-
-    The rule spans the list width (recomputed on resize) with the title on the
-    left and an optional count on the right: ``── Up Next ──────── 35 ──``.
-    ``set_count`` updates it in place (the list is reconciled, not rebuilt)."""
-
-    DEFAULT_CSS = """
-    /* No background: the rule is the divider. A $surface band showed only in
-       the 1-col padding at each end under a transparent background (the
-       Label goes ansi_default there), and lists sit on their panel anyway. */
-    SectionHeader { height: 1; padding: 0 1; background: transparent; }
-    SectionHeader.-spaced { margin-top: 1; }
-    SectionHeader Label { width: 1fr; color: $qobit-accent-text; text-style: bold; }
-    """
-
-    # Arbitrary placeholder width for the single frame between compose() (no
-    # layout info yet) and the on_resize that always follows once this row is
-    # actually laid out — never shown long enough to need to be exact.
-    _INITIAL_WIDTH_GUESS = 56
-
-    def __init__(self, title: str, count: int | None = None, spaced: bool = False) -> None:
-        super().__init__(disabled=True)
-        self.section = title
-        self._count = count
-        self._total = ""
-        self._width = self._INITIAL_WIDTH_GUESS
-        self.set_class(spaced, "-spaced")
-
-    def compose(self) -> ComposeResult:
-        yield Label(self._line(self._width))
-
-    def on_resize(self, event: Resize) -> None:
-        # event.size is the border-box width; subtract our own horizontal padding
-        # to get the Label's actual content width.
-        pad = self.styles.padding.left + self.styles.padding.right
-        self._width = event.size.width - pad
-        self.query_one(Label).update(self._line(self._width))
-
-    def set_count(self, count: int, spaced: bool, total: str = "") -> None:
-        self.set_class(spaced, "-spaced")
-        if (count, total) == (self._count, self._total):
-            return
-        self._count, self._total = count, total
-        with contextlib.suppress(NoMatches):
-            self.query_one(Label).update(self._line(self._width))
-
-    def _line(self, width: int) -> Text:
-        # Uppercase rule: the timeline reads as a console readout.
-        left = f"── {self.section.upper()} "
-        if self._count is None:
-            right = "──"
-        else:
-            right = f" {self._count}{'  ·  ' + self._total if self._total else ''} ──"
-        # `width` is the Label's content width; -1 leaves slack for the list's
-        # scrollbar gutter so the rule never wraps onto a second line.
-        fill = max(2, width - len(left) - len(right) - 1)
-        return Text(left + "─" * fill + right, no_wrap=True, overflow="crop")
-
-
-Role = Literal["history", "now", "next"]
-
-
-class TimelineRow(ListItem):
-    """One track of the Playback timeline. Its ``role`` says where it sits:
-    ``history`` (Recently Played, muted ``↺``), ``now`` (accent, ▶/⏸) or
-    ``next`` (Up Next, numbered). ``configure`` changes role, number, heart
-    and pause state in place, so when a track ends the same row just moves
-    from Up Next to now to history instead of the list being rebuilt."""
-
-    DEFAULT_CSS = """
-    TimelineRow { height: 2; padding: 0 1; }
-    TimelineRow Label { width: 1fr; }
-    TimelineRow.-next .row-title { text-style: bold; }
-    TimelineRow.-next .row-meta { color: $qobit-muted; }
-    TimelineRow.-history .row-title { color: $qobit-muted; }
-    TimelineRow.-history .row-meta { color: $qobit-muted; }  /* 60% was 4.1–4.3:1 */
-    /* Accent text in its readable variant ($qobit-accent-text: darker in a
-       light theme), on a tint that's none in ANSI themes (they can't blend). */
-    TimelineRow.-now { background: $qobit-now; }
-    TimelineRow.-now .row-title { text-style: bold; color: $qobit-accent-text; }
-    TimelineRow.-now .row-meta { color: $qobit-accent-text; }
-    """
-
-    role: Role | None = None  # set by the first configure()
-    timeline_index: int = 0
-
-    def __init__(self, track: Track) -> None:
-        super().__init__()
-        self.track = track
-        self._number = 0
-        self._favorite = False
-        self._is_paused = False
-        self._width = 0  # the title line's width, once laid out (see _with_time)
-
-    def configure(
-        self,
-        role: Role,
-        *,
-        timeline_index: int,
-        number: int = 0,
-        favorite: bool = False,
-        paused: bool = False,
-    ) -> None:
-        self.timeline_index = timeline_index
-        if (role, number, favorite, paused) == (
-            self.role,
-            self._number,
-            self._favorite,
-            self._is_paused,
-        ):
-            return
-        for r in ("history", "now", "next"):
-            self.set_class(r == role, f"-{r}")
-        self.role, self._number, self._favorite, self._is_paused = (
-            role,
-            number,
-            favorite,
-            paused,
-        )
-        track_live(self, role == "now")
-        self._refresh_title()
-
-    def _refresh_primary(self) -> None:  # the beat's redraw (_now_playing.tick)
-        self._refresh_title()
-
-    def _primary(self) -> tuple[Content, tuple[str, str] | str]:
-        """The title (gutter, artist — title) and the ♥ that follows it."""
-        t = self.track
-        lead = {
-            "history": "↺",
-            "now": playing_icon(_GUTTER, self._is_paused),
-            "next": f"{self._number}.",
-        }[self.role or "next"]
-        text = f"{t.artist} — {t.display_title}"
-        heart = heart_suffix(self._favorite)
-        if self.role == "next":  # the number recedes behind the title
-            return Content.assemble((gutter(lead, _GUTTER), "$qobit-muted"), text), heart
-        return playing_content(lead, text, False, False, width=_GUTTER), heart
-
-    def _with_time(self, title: Content, heart: tuple[str, str] | str = "") -> Content:
-        """The title line with the length (and HI-RES) at its right edge: drawn
-        into the line, so the album line below keeps its whole width. The title
-        gives way with an ellipsis, never the ♥ after it nor the length. Unknown
-        width (not laid out yet): as is."""
-        suffix = Content.assemble(heart)
-        if self._width <= 0:
-            return Content.assemble(title, suffix)
-        time = self.track.duration_str
-        badge = "HI-RES  " if self.track.hires else ""
-        room = max(8, self._width - len(badge) - len(time) - 2)
-        if title.cell_length + suffix.cell_length > room:
-            title = title.truncate(max(1, room - suffix.cell_length), ellipsis=True)
-        left = Content.assemble(title, suffix)
-        left = left.pad_right(max(0, room - left.cell_length))
-        muted = "$qobit-muted" if self.role == "next" else ""
-        parts: list[Content | tuple[str, str] | str] = [left, "  "]
-        if badge:
-            parts.append((badge, "bold $qobit-hires"))
-        parts.append((time, muted))
-        return Content.assemble(*parts)
-
-    def _refresh_title(self) -> None:
-        with contextlib.suppress(NoMatches):
-            # One line (nowrap): no layout pass (see NowPlayingRowMixin).
-            title = plain_if_highlighted(self, self._with_time(*self._primary()))
-            self.query_one(".row-title", Label).update(title, layout=False)
-
-    def on_resize(self, event: Resize) -> None:
-        width = self.content_size.width
-        if width != self._width:
-            self._width = width
-            self._refresh_title()
-
-    def watch_highlighted(self, value: bool) -> None:
-        super().watch_highlighted(value)  # ListItem: the -highlight class
-        if self.role is not None:
-            self._refresh_title()
-
-    def compose(self) -> ComposeResult:
-        yield Label(self._with_time(*self._primary()), classes="row-title")
-        yield Label(_meta(self.track), classes="row-meta", markup=False)
-
-    def set_paused(self, paused: bool) -> None:
-        self._is_paused = paused
-        self._refresh_title()
-
-    def set_favorite(self, favorite: bool) -> None:
-        self._favorite = favorite
-        self._refresh_title()
-
-
-# Now Playing panel rows: border + padding, then the text under the cover
-# (title, artist, album + gap, genre/label, resolution + gap, lamp) and the
-# gap below the cover. The cover gets what's left, up to _ART_ROWS.
-_CHROME_ROWS = 4
-_TEXT_ROWS = 9
-_ART_ROWS = 16
-_ART_MIN_ROWS = 4
-
-
-class NowPlayingHero(Widget):
-    """Large now-playing focal panel: album art, rich metadata, artist bio.
-
-    The Queue page's right pane. Self-wires to QobitApp reactives on mount (the
-    same pattern as TransportBar) so it stays live wherever it's mounted. ``f``
-    toggles the now-playing track's favourite state when the panel is focused.
-    No progress bar — the always-on transport bar at the bottom owns playback
-    position/seek; the hero fills its space with the artist biography instead."""
-
-    can_focus = True
-    BINDINGS = [
-        Binding("f", "toggle_favorite", "Favourite", show=False),
-        Binding("up", "scroll_up", "Scroll up", show=False),
-        Binding("down", "scroll_down", "Scroll down", show=False),
-        Binding("pageup", "scroll_page_up", "Page up", show=False),
-        Binding("pagedown", "scroll_page_down", "Page down", show=False),
-    ]
-
-    _favorite: bool = False
-
-    DEFAULT_CSS = """
-    NowPlayingHero {
-        width: 1fr;
-        height: 1fr;
-        /* Round like every other panel in qobit. */
-        border: round $accent 40%;
-        layout: vertical;
-        align-horizontal: center;
-        padding: 1 2;
-    }
-    NowPlayingHero:focus {
-        border: round $accent;
-        border-subtitle-color: $qobit-accent-text;
-    }
-    NowPlayingHero {
-        border-subtitle-color: $qobit-muted;
-        border-subtitle-align: right;
-    }
-    NowPlayingHero #hero-art-row {
-        width: 1fr;
-        height: 16;
-        align: center middle;
-        margin-bottom: 1;
-        display: none;
-    }
-    NowPlayingHero #hero-art { width: 32; height: 16; }
-    /* Whenever a track is loaded, also paused or restored after a restart. */
-    NowPlayingHero.-has-track #hero-art-row { display: block; }
-    /* Too short for a recognisable cover (see _fit_art): text only. */
-    NowPlayingHero.-has-track.-no-art #hero-art-row { display: none; }
-    NowPlayingHero .hero-title {
-        width: 1fr; text-align: center; text-style: bold; color: $qobit-accent-text;
-    }
-    NowPlayingHero .hero-artist {
-        width: 1fr; text-align: center; color: $qobit-accent-text;
-    }
-    NowPlayingHero .hero-album {
-        width: 1fr; text-align: center; color: $qobit-accent-text; margin-top: 1;
-    }
-    /* $qobit-muted, not a fainter accent: $accent 45% was 2.8–3.2:1. */
-    NowPlayingHero .hero-meta {
-        width: 1fr; text-align: center; color: $qobit-muted;
-    }
-    NowPlayingHero .hero-quality {
-        width: 1fr; text-align: center; color: $qobit-accent-text; margin-top: 1;
-    }
-    NowPlayingHero .hero-lamp { width: 1fr; text-align: center; }
-    /* One line each, cut with an ellipsis: a centred line that wrapped
-       ("Alternativa & Indie · Recordings" / "Catalogue") read as two items. */
-    NowPlayingHero Label { text-wrap: nowrap; text-overflow: ellipsis; }
-    NowPlayingHero #hero-bio {
-        width: 1fr; height: 1fr; margin-top: 1; scrollbar-size-vertical: 1;
-    }
-    NowPlayingHero .hero-bio {
-        width: 1fr; color: $qobit-muted; text-align: left;
-    }
-    """
-
-    def compose(self) -> ComposeResult:
-        with Horizontal(id="hero-art-row"):
-            yield Art(id="hero-art")
-        yield Label("", classes="hero-title")
-        yield Label("", classes="hero-artist", markup=False)
-        yield Label("", classes="hero-album", markup=False)
-        yield Label("", classes="hero-meta", markup=False)
-        yield Label("", classes="hero-quality", markup=False)
-        yield Label("", classes="hero-lamp", markup=False)
-        with VerticalScroll(id="hero-bio", can_focus=False):
-            yield Static("", classes="hero-bio", markup=False)
-
-    def on_mount(self) -> None:
-        self._fit_art(self.size.height)
-        app = qapp(self)
-        self.watch(app, "now_playing", self._on_now_playing, init=True)
-        self.watch(app, "is_playing", self._on_is_playing, init=True)
-        self.watch(app, "now_playing_album", self._on_details, init=True)
-        self.watch(app, "now_playing_bio", self._on_bio, init=True)
-        self.watch(app, "quality_label", self._on_quality, init=True)
-        self.watch(app, "signal", self._on_quality, init=False)
-        self.watch(app, "volume", self._on_quality, init=False)
-        # After the refresh: theme_variables lag the theme reactive (see
-        # TransportBar._on_theme).
-        self.watch(app, "theme", self._on_theme_changed, init=False)
-        # toggle_favorite bumps queue_version: keeps the heart right when the
-        # track is (un)favourited from a list or the `i` menu.
-        self.watch(app, "queue_version", self._on_queue_version, init=False)
-
-    def _on_theme_changed(self, _: str) -> None:
-        self.call_after_refresh(self._on_quality)
-
-    def _on_queue_version(self, _: int) -> None:
-        self._refresh_favorite()
-
-    def on_resize(self, event: Resize) -> None:
-        self._fit_art(event.size.height)
-
-    def _fit_art(self, height: int) -> None:
-        """Size the cover to what the panel has left after its text, up to
-        _ART_ROWS: at a fixed 16 rows it pushed the resolution and the lamp
-        out of a short panel. Below _ART_MIN_ROWS the cover hides."""
-        rows = max(0, min(_ART_ROWS, height - _CHROME_ROWS - _TEXT_ROWS))
-        self.set_class(rows < _ART_MIN_ROWS, "-no-art")
-        if rows < _ART_MIN_ROWS:
-            return
-        self.query_one("#hero-art-row").styles.height = rows
-        art = self.query_one(TGPImage)
-        art.styles.height = rows
-        square_width(art, rows)
-
-    # ── reactive watchers ─────────────────────────────────────────────────────
-
-    def _on_now_playing(self, track: Track | None) -> None:
-        self.set_class(bool(track), "-has-track")
-        if track:
-            self.query_one(Art).placeholder = track.album or ""
-        if track and track.image_url:
-            self._fetch_art(track.image_url)
-        self._refresh_favorite()
-        self._render_meta()
-
-    def _on_is_playing(self, playing: bool) -> None:
-        self.set_class(playing, "-playing")
-
-    def _on_details(self, _: object) -> None:
-        self._render_meta()
-
-    def _on_quality(self, _: object = None) -> None:
-        # The transport's readout, a line each (one line didn't fit the panel).
-        lamp, quality = signal_parts(qapp(self))
-        self.query_one(".hero-lamp", Label).update(lamp or "")
-        self.query_one(".hero-quality", Label).update(quality or "")
-
-    def _on_bio(self, bio: str) -> None:
-        self.query_one(".hero-bio", Static).update(strip_html(bio) if bio else "")
-        self.query_one("#hero-bio", VerticalScroll).scroll_home(animate=False)
-
-    # ── metadata render ───────────────────────────────────────────────────────
-
-    def _render_meta(self) -> None:
-        app = qapp(self)
-        t = app.now_playing
-        if not t:
-            self.query_one(".hero-title", Label).update("No media playing")
-            for cls in (".hero-artist", ".hero-album", ".hero-meta", ".hero-quality", ".hero-lamp"):
-                self.query_one(cls, Label).update("")
-            return
-
-        heart = heart_suffix(self._favorite)
-        self.query_one(".hero-title", Label).update(Content.assemble(t.display_title, heart))
-        self.query_one(".hero-artist", Label).update(t.artist)
-
-        album = app.now_playing_album
-        album_parts = [t.album]
-        if album and album.year:
-            album_parts.append(str(album.year))
-        self.query_one(".hero-album", Label).update("  ·  ".join(p for p in album_parts if p))
-
-        meta_parts = [b for b in (album.genre, album.label) if b] if album else []
-        self.query_one(".hero-meta", Label).update("  ·  ".join(meta_parts))
-
-    @work
-    async def _refresh_favorite(self) -> None:
-        app = qapp(self)
-        t = app.now_playing
-        if not t:
-            return
-        ids = await app.library.ensure_track_ids()
-        if self.is_attached and app.now_playing is t:
-            self._favorite = str(t.id) in ids
-            self._render_meta()
-
-    def action_scroll_up(self) -> None:
-        self.query_one("#hero-bio", VerticalScroll).scroll_up(animate=False)
-
-    def action_scroll_down(self) -> None:
-        self.query_one("#hero-bio", VerticalScroll).scroll_down(animate=False)
-
-    def action_scroll_page_up(self) -> None:
-        self.query_one("#hero-bio", VerticalScroll).scroll_page_up(animate=False)
-
-    def action_scroll_page_down(self) -> None:
-        self.query_one("#hero-bio", VerticalScroll).scroll_page_down(animate=False)
-
-    async def action_toggle_favorite(self) -> None:
-        app = qapp(self)
-        t = app.now_playing
-        if not t:
-            return
-        self._favorite = await app.toggle_favorite(t)
-        if self.is_attached:
-            self._render_meta()
-
-    @work(exclusive=True, group="_fetch_art")  # a newer request cancels a stale one
-    async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(TGPImage).image = img
 
 
 class QueueView(Widget):
@@ -707,7 +256,7 @@ class QueueView(Widget):
         now_row: TimelineRow | None = None
         if history:
             header = headers.get("Recently Played") or SectionHeader("Recently Played")
-            header.set_count(len(history), spaced=False, total=_total(history))
+            header.set_count(len(history), spaced=False, total=total_time(history))
             desired.append(header)
             for t in history:
                 row = row_for(t)
@@ -726,7 +275,9 @@ class QueueView(Widget):
             ti += 1
         if queue:
             header = headers.get("Up Next") or SectionHeader("Up Next")
-            header.set_count(len(queue), spaced=bool(history or now_playing), total=_total(queue))
+            header.set_count(
+                len(queue), spaced=bool(history or now_playing), total=total_time(queue)
+            )
             desired.append(header)
             for n, t in enumerate(queue, 1):
                 row = row_for(t)

@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import asyncio
 
+from factories import track as _track
+
 from qobit.lyrics import Line, Lyrics, Query, Result
 from qobit.qobuz.models import Track
 from qobit.ui import lyrics_controller as lc
 from qobit.ui.lyrics_controller import LyricsController
 
 SYNCED = Lyrics([Line("a", 10.0), Line("b", 20.0)], synced=True, source="X")
-
-
-def _track(name: str) -> Track:
-    return Track(id=name, title=name, artist="A", album="B", album_id="1", duration=200)
 
 
 class Timer:

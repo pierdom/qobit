@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
+from factories import numbered as _track
+
 from qobit.qobuz.client import QobuzError
-from qobit.qobuz.models import Album, Track
+from qobit.qobuz.models import Album
 from qobit.qobuz.suggestions import MIX_ANALYSED, MIX_SEEDS, SuggestionService, as_int
-
-
-def _track(n: int) -> Track:
-    return Track(id=str(n), title=f"T{n}", artist="A", album="B", album_id="1", duration=100)
 
 
 def _item(n: int) -> dict:

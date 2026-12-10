@@ -362,7 +362,7 @@ def test_restore_without_any_saved_state_is_empty(monkeypatch):
 def test_corrupt_queue_file_is_ignored(app, monkeypatch):
     from qobit import store
 
-    store.save(app_module._QUEUE_STATE_FILE, {"timeline": [{"bogus": 1}], "cursor": 0})
+    store.save("queue_state.json", {"timeline": [{"bogus": 1}], "cursor": 0})
     _save_player(app, _track("x"), 5.0)
     restored = _fresh_app(monkeypatch)
     restored._restore_player_state()
@@ -449,7 +449,7 @@ def test_play_radio_on_the_current_track_keeps_it_playing(app, monkeypatch, paus
     app.now_playing = _track("7")
     app.is_playing = True
     app.is_paused = paused
-    app._on_track_menu("radio", _track("7"))
+    app.menu.choose("radio", _track("7"))
     assert calls == [("radio", "7")]
 
 
@@ -457,7 +457,7 @@ def test_play_radio_on_another_track_plays_it_first(app, monkeypatch):
     calls = _radio_calls(app, monkeypatch)
     app.now_playing = _track("7")
     app.is_playing = True
-    app._on_track_menu("radio", _track("9"))
+    app.menu.choose("radio", _track("9"))
     assert calls == [("play", "9", 0.0), ("radio", "9")]
 
 
@@ -468,5 +468,5 @@ def test_play_radio_on_the_restored_track_resumes_it(app, monkeypatch):
     app.now_playing = _track("7")
     app.is_paused = True  # what the restore sets; is_playing stays False
     app._pending_resume = (app.now_playing, 83.0)
-    app._on_track_menu("radio", _track("7"))
+    app.menu.choose("radio", _track("7"))
     assert calls == [("play", "7", 83.0), ("radio", "7")]

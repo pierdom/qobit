@@ -16,7 +16,8 @@ from textual.widget import Widget
 
 from qobit.qobuz.models import Track
 from qobit.ui import _now_playing
-from qobit.ui.screens.queue import _UP_NEXT_PAGE, TimelineRow
+from qobit.ui.screens.queue import _UP_NEXT_PAGE
+from qobit.ui.screens.timeline import TimelineRow
 
 TRACKS = [
     Track(id=str(i), title=f"T{i}", artist="A", album="B", album_id="1", duration=60)
