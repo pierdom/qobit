@@ -11,12 +11,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from factories import track as _t
 
 from qobit.qobuz.models import Track
-
-
-def _t(name: str) -> Track:
-    return Track(id=name, title=name, artist="A", album="B", album_id="1", duration=200)
 
 
 def _ids(tracks: list[Track]) -> str:

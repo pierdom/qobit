@@ -23,6 +23,8 @@ src/qobit/
 ├── formatting.py        text helpers shared by models and UI (quality_text)
 ├── _fs.py               private_dir (0700) / write_private (atomic, 0600)
 ├── store.py             JSON runtime state in DATA_DIR (player/queue state)
+├── session.py           the last track + position and the queue, saved and loaded
+│                        (what a restart brings back; no Textual)
 ├── doctor.py            qobit doctor: checks over a Probe (the machine, or canned in
 │                        tests), parsers for mpv/ALSA/PipeWire output, render
 ├── account_data.py      what an account leaves on disk; erase (logout), the
@@ -57,6 +59,8 @@ src/qobit/
     ├── app.py           QobitApp: reactive state, transport, tabs, restore
     ├── gapless.py           GaplessQueue: the next track queued in mpv, and mpv
     │                    moving on to it
+    ├── menu_controller.py MenuController: the `i`/`g` menus (what is focused,
+    │                    the choice); the app keeps the two key actions
     ├── lyrics_controller.py LyricsController: lookup, line, prefetch, retry,
     │                    reader's offset, reject (the app keeps the reactives)
     ├── app_css.py       the app stylesheet: BASE_CSS (the look, names no qobit
@@ -75,8 +79,10 @@ src/qobit/
     ├── widgets/transport.py  TransportBar (art, title, progress; click to
     │                    pause/seek)
     └── screens/
-        queue.py         Playback tab (id `queue`): timeline list + NowPlayingHero
-                         (hidden below 100 cols); c clears queue, X history
+        queue.py         Playback tab (id `queue`): QueueView, the list and the layout
+                         (hero hidden below 100 cols); c clears queue, X history
+        timeline.py      SectionHeader (the rules) and TimelineRow (a track row)
+        now_playing.py   NowPlayingHero: art, metadata, lamp, artist bio
         tracks.py        favourite tracks: sort, live filter (/)
         artists.py       favourite artists grid + inline artist and album detail
         albums.py        favourite albums grid + inline album detail
@@ -119,7 +125,8 @@ subtitle is `N of M` (cursor of timeline).
 **`queue_version`** is bumped on every timeline/cursor change; widgets watch it.
 Any new timeline mutator must bump it and exist in **both** play contexts.
 
-**Persistence.** `watch_queue_version` debounces (1 s) a save to
+**Persistence** (`session.py`, no Textual: `tests/test_session.py`).
+`watch_queue_version` debounces (1 s) a save to
 `queue_state.json`; position lives in `player_state.json` (every ~5 s while
 playing). If the two disagree, restore falls back to the last-played track
 alone. The restored track shows paused, with art and album details fetched at
@@ -311,7 +318,8 @@ for the software-volume hint). Views hide keys that don't apply with
 `check_action` returning False (Sort/Filter while a detail view is open) and
 call `refresh_bindings()` when that state changes without a focus change.
 
-**The `i` menu** is one app binding (`action_track_menu`, a worker). From the
+**The `i` menu** is one app binding (`action_track_menu`, a worker that runs
+`ui/menu_controller.py`; `tests/test_menu_controller.py` needs no app). From the
 focused widget it collects a track (a list row's `.track`), an album (a grid's
 selected card, a Search `AlbumItem`, or the enclosing
 `AlbumDetailPanel.album`) and an artist (a card/`ArtistItem`, or an ancestor's
@@ -321,7 +329,7 @@ also gets "Go to artist" (`album_artist`, resolving a lean album's artist
 id via `get_album`), unless an artist page is already the subject. Lists
 filled by a view get a cursor (`_place_initial_cursor`: the playing row,
 else the first): focused with no row, the menu found no track at all. `ContextMenu` dismisses with an action id
-and `_on_track_menu` dispatches. "Remove from queue" appears only on Up Next
+and `MenuController.choose` dispatches. "Remove from queue" appears only on Up Next
 rows (removes by identity). **`g`** opens `GoToMenu` for the playing (or
 restored) track through the same dispatch. "Go to artist" needs `get_track`
 (Track has no artist id); "Go to album" passes a lean `Album`.
@@ -742,7 +750,9 @@ uv run pytest
   A name that shadows a Textual member breaks silently (`set_loading(name)` on
   `ArtistHeader` overrode `Widget.set_loading(bool)`: now `show_loading`);
   mypy's override check finds these.
-- Tests: `conftest.py` redirects config/store/image paths to a tmp dir; never
+- Tests: `tests/factories.py` has the shared `track`, `numbered`, `stream` and
+  `FakePlayer`; import them (`from factories import track`) instead of a new
+  copy per module. `conftest.py` redirects config/store/image paths to a tmp dir; never
   touch those modules' path constants outside it. UI rendering isn't in CI.
   Never assert after a fixed `pilot.pause` on CI's slow runners: poll
   (`album_pages.wait_until`), wait for the layout to stop changing

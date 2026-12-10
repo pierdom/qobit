@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import time
 from collections.abc import Callable
 from functools import lru_cache, partial
@@ -22,9 +21,10 @@ from textual.filter import ANSIToTruecolor as _ANSIToTruecolor
 from textual.reactive import reactive
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import ContentSwitcher, ListView, Tab, Tabs
+from textual.widgets import ContentSwitcher, Tab, Tabs
 from textual.worker import get_current_worker
 
+from .. import session
 from ..audio.media_keys import MediaKeys
 from ..audio.player import MpvPlayer
 from ..audio.verify import Signal, check_signal
@@ -66,14 +66,13 @@ from ..qobuz.client import AuthExpiredError, QobuzClient, QobuzError
 from ..qobuz.models import Album, Artist, NoStreamError, StreamUrl, Track
 from ..qobuz.streams import StreamResolver
 from ..qobuz.suggestions import SuggestionService
-from ..store import load as load_state
-from ..store import save as save_state
 from . import lyrics_controller
 from ._images import IMAGE_MODES, image_mode, set_image_mode
 from ._now_playing import tick
 from .app_css import BASE_CSS, QOBIT_CSS
 from .gapless import GaplessQueue
 from .lyrics_controller import LyricsController
+from .menu_controller import MenuController
 from .nav import (
     TAB_NAMES,
     TABBAR_FULL_WIDTH,
@@ -238,11 +237,6 @@ class QobitCommands(Provider):
 # Registered in __init__ and set as the default in on_mount; still an
 # ordinary theme choice a user can switch away from via the command palette.
 
-_PLAYER_STATE_FILE = "player_state.json"
-# The whole play context (timeline + cursor), so the Playback tab shows the same
-# queue after a restart. Separate from player_state.json: that one is rewritten
-# every few seconds for the position; this one only when the queue changes.
-_QUEUE_STATE_FILE = "queue_state.json"
 _QUEUE_SAVE_DELAY = 1.0  # debounce — queue_version bumps in bursts
 # One Connect device per machine (see connect.acquire_instance_lock).
 _CONNECT_LOCK_FILE = "connect.lock"
@@ -444,6 +438,12 @@ class QobitApp(App[None]):
             self,  # type: ignore[arg-type]
             next_track=lambda: self.next_track() if self.is_local else None,
             flash=self._flash_status,
+        )
+        self.menu = MenuController(
+            self,  # type: ignore[arg-type]
+            flash=self._flash_status,
+            is_loaded=self._is_loaded,
+            start_radio=lambda seed: self._start_radio(seed),
         )
         self._flash_timer: Timer | None = None
         self._queue_save_timer: Timer | None = None
@@ -1448,81 +1448,30 @@ class QobitApp(App[None]):
     # ── player state persistence (survive restarts) ──────────────────────────
 
     def _save_player_state(self) -> None:
-        if self._restoring:
-            return
-        track = self.now_playing
-        if track is None:
-            return
-        with contextlib.suppress(Exception):
-            save_state(
-                _PLAYER_STATE_FILE,
-                {
-                    "track": dataclasses.asdict(track),
-                    "position": float(self.playback_pos),
-                    "duration": float(self.playback_dur),
-                },
-            )
+        if not self._restoring:
+            session.save_player(self.now_playing, self.playback_pos, self.playback_dur)
 
     def _restore_player_state(self) -> None:
         """Reload the last session: the whole queue (timeline + cursor) and the
         last track + position, shown paused and unloaded. The next play/pause
         press resumes from that position."""
-        data = load_state(_PLAYER_STATE_FILE)
-        raw = data.get("track")
-        track: Track | None = None
-        if isinstance(raw, dict):
-            try:
-                track = Track(**raw)
-            except (TypeError, ValueError):
-                track = None
-        timeline, cursor = self._load_queue_state()
-        if track is not None and not (
-            0 <= cursor < len(timeline) and timeline[cursor].id == track.id
-        ):
-            # The two files disagree (e.g. killed between saves): trust the
-            # last-played track over a stale queue rather than mismatch them.
-            timeline, cursor = [track], 0
-        if not timeline:
+        saved = session.load()
+        if saved is None:
             return
         self._restoring = True
-        self._timeline, self._cursor = timeline, cursor
-        if track is not None:
-            position = float(data.get("position") or 0.0)
-            self.playback_dur = float(data.get("duration") or track.duration or 0.0)
-            self.playback_pos = position
+        self._timeline, self._cursor = saved.timeline, saved.cursor
+        if saved.track is not None:
+            self.playback_dur = saved.duration
+            self.playback_pos = saved.position
             self.is_paused = True
-            self.now_playing = track
-            self._pending_resume = (track, position)
+            self.now_playing = saved.track
+            self._pending_resume = (saved.track, saved.position)
         self.queue_version += 1
         self._restoring = False
 
-    def _load_queue_state(self) -> tuple[list[Track], int]:
-        data = load_state(_QUEUE_STATE_FILE)
-        raw = data.get("timeline")
-        cursor = data.get("cursor", -1)
-        if not isinstance(raw, list) or not isinstance(cursor, int):
-            return [], -1
-        tracks: list[Track] = []
-        for item in raw:
-            try:
-                tracks.append(Track(**item))
-            except (TypeError, ValueError):
-                return [], -1  # one bad row → the indexes can't be trusted
-        if not -1 <= cursor < len(tracks):
-            return [], -1
-        return tracks, cursor
-
     def _save_queue_state(self) -> None:
-        if self._restoring:
-            return
-        with contextlib.suppress(Exception):
-            save_state(
-                _QUEUE_STATE_FILE,
-                {
-                    "timeline": [dataclasses.asdict(t) for t in self._timeline],
-                    "cursor": self._cursor,
-                },
-            )
+        if not self._restoring:
+            session.save_queue(self._timeline, self._cursor)
 
     def watch_connect_state(self, _: str) -> None:
         # Shuffle's key shows only while qobit owns the queue. Also set at exit
@@ -1584,201 +1533,11 @@ class QobitApp(App[None]):
     # ── track context menu ───────────────────────────────────────────────────
 
     def action_goto_menu(self) -> None:
-        """``g``: go to the artist or album of the track that's playing (or the
-        paused one restored from the last session)."""
-        from .screens.context_menu import GoToMenu
-
-        track = self.now_playing or (self._pending_resume[0] if self._pending_resume else None)
-        if track is None:
-            self._flash_status("Nothing is playing")
-            return
-        self.push_screen(GoToMenu(track), lambda action: self._on_track_menu(action, track))
+        self.menu.goto()  # `g`
 
     @work
     async def action_track_menu(self) -> None:
-        """``i``: the menu for what's highlighted in the focused widget. A track
-        row gets the track actions; an album (a grid card or the album page on
-        show) adds its favourite toggle; an artist (a card, or the artist page
-        on show) adds follow/unfollow. Nothing to act on: no menu."""
-        from .screens.context_menu import (
-            ContextMenu,
-            album_artist_option,
-            album_option,
-            artist_option,
-            track_options,
-        )
-
-        focused = self.focused
-        if focused is None:
-            return
-        row = focused.highlighted_child if isinstance(focused, ListView) else None
-        track: Track | None = getattr(row, "track", None)
-        album, artist = self._menu_subjects(focused)
-        try:
-            options = []
-            if track is not None:
-                fav = str(track.id) in await self.library.ensure_track_ids()
-                options += track_options(
-                    favorite=fav, in_queue=getattr(row, "role", None) == "next"
-                )
-            if album is not None:
-                fav_albums = await self.library.ensure_albums()
-                options.append(album_option(any(a.id == album.id for a in fav_albums)))
-                if track is None and artist is None:  # not already on its artist's page
-                    options.append(album_artist_option())
-            if artist is not None:
-                followed = await self.library.ensure_artists()
-                options.append(artist_option(any(a.id == artist.id for a in followed)))
-        except QobuzError:
-            self._flash_status("Couldn't load favourites")
-            return
-        if not options or self.focused is not focused:  # focus moved while loading
-            return
-        if track is not None:
-            title, subtitle = track.display_title, track.artist
-        elif album is not None:
-            title, subtitle = album.title, album.artist
-        else:
-            title, subtitle = artist.name, "Artist"  # type: ignore[union-attr]
-        self.push_screen(
-            ContextMenu(title, subtitle, options),
-            lambda action: self._on_track_menu(action, track, album, artist, row),
-        )
-
-    @staticmethod
-    def _menu_subjects(focused: Widget) -> tuple[Album | None, Artist | None]:
-        """The album and the artist the ``i`` menu can act on: the selected
-        card or row first, then the album panel and artist page the focus
-        sits in."""
-        from .screens.album_detail import AlbumDetailPanel
-        from .screens.cards import AlbumGrid, ArtistGrid
-
-        album: Album | None = None
-        artist: Artist | None = None
-        # A grid's selected card, or a Search result row.
-        item = None
-        if isinstance(focused, AlbumGrid | ArtistGrid):
-            item = focused.selected_card()
-        elif isinstance(focused, ListView):
-            item = focused.highlighted_child
-        if isinstance(getattr(item, "album", None), Album):
-            album = item.album  # type: ignore[union-attr]
-        if isinstance(getattr(item, "artist", None), Artist):
-            artist = item.artist  # type: ignore[union-attr]
-        for node in focused.ancestors_with_self:
-            if album is None and isinstance(node, AlbumDetailPanel):
-                album = node.album
-            if artist is None:
-                artist = getattr(node, "page_artist", None)
-        return album, artist
-
-    def _on_track_menu(
-        self,
-        action: str | None,
-        track: Track | None,
-        album: Album | None = None,
-        artist: Artist | None = None,
-        row: object = None,
-    ) -> None:
-        if action == "favorite_album" and album is not None:
-            self.run_worker(self.toggle_favorite_album(album))
-        elif action == "follow_artist" and artist is not None:
-            self.run_worker(self.toggle_follow_artist(artist))
-        elif action == "album_artist" and album is not None:
-            self._open_album_artist(album)
-        elif track is None:
-            return
-        elif action == "favorite":
-            self._toggle_favorite_from_menu(track, row)
-        elif action == "remove_queue":
-            if self.remove_from_queue(track):
-                self._flash_status(f"Removed from queue: {track.display_title}")
-        elif action == "play_next":
-            if self.queue_next(track):
-                self._flash_status(f"Playing next: {track.display_title}")
-        elif action == "add_queue":
-            if self.queue_last(track):
-                self._flash_status(f"Added to queue: {track.display_title}")
-        elif action == "radio":
-            # The track already playing (or paused) keeps going: only Up Next
-            # becomes the station, as with R. play_track would restart it; the
-            # one restored at startup resumes where it was.
-            if not self._is_loaded(track):
-                resume = self._pending_resume
-                start = resume[1] if resume and resume[0].id == track.id else 0.0
-                self.play_track(track, start=start)
-            self._start_radio(track)
-        elif action == "artist":
-            self._open_artist(track)
-        elif action == "album":
-            self._open_album(track)
-
-    @work
-    async def _toggle_favorite_from_menu(self, track: Track, row: object) -> None:
-        was = str(track.id) in await self.library.ensure_track_ids()
-        on = await self.toggle_favorite(track)
-        if on == was:
-            return  # failed; toggle_favorite said so
-        if hasattr(row, "set_favorite"):
-            row.set_favorite(on)  # the row's heart; other lists update via the caches
-        verb = "Added to" if on else "Removed from"
-        self._flash_status(f"{verb} favourites: {track.display_title}")
-
-    @work
-    async def _open_album(self, track: Track) -> None:
-        from .screens.album_detail import AlbumScreen
-
-        album_id, title = track.album_id, track.album
-        if not album_id:
-            # Tracks saved before album ids were backfilled (an older queue)
-            # don't carry one: look it up.
-            with contextlib.suppress(QobuzError):
-                info = (await self._client.get_track(str(track.id))).get("album") or {}
-                album_id, title = str(info.get("id") or ""), info.get("title") or title
-        if not album_id:
-            self._flash_status("No album for this track")
-            return
-        album = Album(
-            id=album_id,
-            title=title,
-            artist=track.artist,
-            year=None,
-            tracks_count=0,
-            image_url=track.image_url,
-        )
-        self.push_screen(AlbumScreen(album))
-
-    @work
-    async def _open_artist(self, track: Track) -> None:
-
-        try:
-            data = await self._client.get_track(str(track.id))
-        except QobuzError:
-            self._flash_status("Couldn't open artist")
-            return
-        album = data.get("album") or {}
-        artist = album.get("artist") or data.get("performer") or {}
-        artist_id = artist.get("id")
-        if not artist_id:
-            self._flash_status("Artist not available")
-            return
-        self.open_artist(str(artist_id))
-
-    @work
-    async def _open_album_artist(self, album: Album) -> None:
-        """An album from a grid or a search may be lean (no artist id): the
-        full record has it (cached by the client)."""
-        artist_id = album.artist_id
-        if not artist_id:
-            try:
-                artist_id = Album.from_api(await self._client.get_album(album.id)).artist_id
-            except QobuzError:
-                self._flash_status("Couldn't open artist")
-                return
-        if not artist_id:
-            self._flash_status("Artist not available")
-            return
-        self.open_artist(artist_id)
+        await self.menu.track_menu()  # `i`
 
     def open_artist(self, artist_id: str) -> None:
         """Open an artist page over the current one (`g`, `i`, Similar); the

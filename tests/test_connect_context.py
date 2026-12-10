@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from factories import numbered as _track
 
 import qobit.ui.app as app_module
 from qobit.connect.proto import qconnect_pb2 as qp
@@ -22,10 +23,6 @@ class _NoOpMediaKeys:
 
     def __getattr__(self, name):
         return lambda *a, **k: None
-
-
-def _track(tid: int) -> Track:
-    return Track(id=str(tid), title=f"T{tid}", artist="A", album="B", album_id="1", duration=100)
 
 
 @pytest.fixture

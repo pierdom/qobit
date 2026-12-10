@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from album_pages import quiet, wait_until
+from factories import track as _track
 
 from qobit import config
 from qobit.lyrics import Line, Lyrics, Query, Result
@@ -19,11 +20,6 @@ from qobit.qobuz.models import Track
 from qobit.ui.screens.lyrics import LyricsScreen
 from qobit.ui.screens.queue import QueueView
 from qobit.ui.widgets.lyrics import LyricsView, wrap
-
-
-def _track(name: str, isrc: str | None = None) -> Track:
-    return Track(id=name, title=name, artist="A", album="B", album_id="1", duration=200, isrc=isrc)
-
 
 SYNCED = Lyrics(
     [Line("first line", 10.0), Line("second line", 20.0), Line("third line", 30.0)],

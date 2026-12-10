@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import asyncio
 
+from factories import numbered as _track
+
 from qobit.library import Change
-from qobit.qobuz.models import Album, Artist, Track
+from qobit.qobuz.models import Album, Artist
 from qobit.ui.screens.albums import AlbumsView
 from qobit.ui.screens.artists import ArtistsView
 from qobit.ui.screens.playlists import PlaylistsView
 from qobit.ui.screens.tracks import TracksView
-
-
-def _track(i: int) -> Track:
-    return Track(id=str(i), title=f"T{i}", artist="A", album="B", album_id="1", duration=100)
 
 
 def _stub(app, fail: bool = False) -> list:
