@@ -59,6 +59,8 @@ src/qobit/
     ├── app.py           QobitApp: reactive state, transport, tabs, restore
     ├── gapless.py           GaplessQueue: the next track queued in mpv, and mpv
     │                    moving on to it
+    ├── now_playing_details.py NowPlayingDetails: the playing track's album and
+    │                    artist bio for the hero (stale answers dropped)
     ├── menu_controller.py MenuController: the `i`/`g` menus (what is focused,
     │                    the choice); the app keeps the two key actions
     ├── lyrics_controller.py LyricsController: lookup, line, prefetch, retry,
