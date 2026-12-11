@@ -1,39 +1,33 @@
+"""Favourite Albums: the grid, and an album opened inline under its artist."""
+
 from __future__ import annotations
 
 import contextlib
-from typing import Any
 
 from textual import on, work
 from textual.app import ComposeResult
-from textual.binding import Binding
 from textual.containers import Vertical
-from textual.timer import Timer
-from textual.widget import Widget
 from textual.widgets import ContentSwitcher
 
 from ...qobuz.models import Album, Artist
-from .._filter import TypeToFilter, filter_prompt
-from .._utils import focus_later, qapp, readout, status_line
+from .._utils import focus_later, qapp
 from ..nav import Breadcrumb
-from ..widgets.grid import LIBRARY_TILE_MIN_W
+from ..widgets.grid import LIBRARY_TILE_MIN_W, CardGrid, GridCard
 from .album_detail import AlbumDetailPanel, fit_artist_header
 from .artist_detail import ArtistHeader
 from .cards import AlbumCard, AlbumGrid
-
-_SORT_OPTIONS: list[tuple[str, str]] = [
-    ("favorited_at", "Date Added"),
-    ("artist", "Artist"),
-    ("title", "Album"),
-    ("year", "Year"),
-]
-_SORT_KEYS = [k for k, _ in _SORT_OPTIONS]
+from .library_tab import GridTab, Sort
 
 
-class AlbumsView(TypeToFilter, Widget):
-    BINDINGS = [
-        Binding("s", "cycle_sort", "Sort"),
-        Binding("r", "toggle_reverse", "Rev"),
-        Binding("/", "start_filter", "Filter"),
+class AlbumsView(GridTab[Album]):
+    KIND = "albums"
+    TITLE = "Favourite Albums"
+    EMPTY = "No favourite albums yet."
+    SORTS = [
+        Sort("Date Added", lambda a: a.favorited_at or 0, newest_first=True),
+        Sort("Artist", lambda a: (a.artist or "").lower()),
+        Sort("Album", lambda a: (a.title or "").lower()),
+        Sort("Year", lambda a: a.year or 0),
     ]
 
     DEFAULT_CSS = """
@@ -62,17 +56,6 @@ class AlbumsView(TypeToFilter, Widget):
     """
 
     _album_view_active: bool = False
-    _loaded: bool = False
-    _reselect: str | None = None  # album id to put the cursor back on
-    _sort_key: str = "favorited_at"
-    _sort_reverse: bool = True
-    _render_version: int = 0
-    _albums: list[Album]
-    _filter_timer: Timer | None = None
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._albums = []
 
     def compose(self) -> ComposeResult:
         with ContentSwitcher(initial="albums-grid-view", id="albums-switcher"):
@@ -83,10 +66,20 @@ class AlbumsView(TypeToFilter, Widget):
                 yield ArtistHeader()
                 yield AlbumDetailPanel(id="album-panel")
 
-    def on_mount(self) -> None:
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        grid.border_title = readout("Favourite Albums")
-        self._update_subtitle()
+    def _grid(self) -> CardGrid:
+        return self.query_one("#fav-albums-grid", AlbumGrid)
+
+    async def _fetch(self) -> list[Album]:
+        return await qapp(self).library.ensure_albums()
+
+    def _cached(self) -> list[Album] | None:
+        return qapp(self).library.albums
+
+    def _card(self, item: Album) -> GridCard:
+        return AlbumCard(item, show_artist=True)
+
+    def _matches(self, item: Album, query: str) -> bool:
+        return query in (item.title or "").lower() or query in (item.artist or "").lower()
 
     def nav_levels(self) -> list[str]:
         """Levels below the tab, for the breadcrumb trail (see nav.py)."""
@@ -99,15 +92,11 @@ class AlbumsView(TypeToFilter, Widget):
         if depth == 0 and self._album_view_active:
             self._show_grid()
 
-    def activate(self) -> None:
-        """Called by QobitApp when this tab becomes active: first load, focus."""
-        if not self._loaded:
-            self._loaded = True
-            self._load()
+    def _focus(self) -> None:
         if self._album_view_active:
-            focus_later(self, self.query_one("#album-panel", AlbumDetailPanel).focus_tracklist)
+            self.query_one("#album-panel", AlbumDetailPanel).focus_tracklist()
         else:
-            focus_later(self, self.query_one("#fav-albums-grid", AlbumGrid).focus)
+            super()._focus()
 
     # ── vertical responsiveness ────────────────────────────────────────────────
 
@@ -116,162 +105,19 @@ class AlbumsView(TypeToFilter, Widget):
             self.query_one(ArtistHeader), self.query_one("#album-panel", AlbumDetailPanel)
         )
 
-    # ── filter ───────────────────────────────────────────────────────────────
+    # ── the album opened inline ─────────────────────────────────────────────
 
     def _filter_allowed(self) -> bool:
         return not self._album_view_active
 
     def can_navigate_back(self) -> bool:
-        return self._album_view_active or self._filter_active or bool(self._filter_query)
-
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # Sort and filter act on the grid: hide them while an album is open.
-        if action in ("cycle_sort", "toggle_reverse", "start_filter"):
-            return not self._album_view_active
-        return True
+        return self._album_view_active or super().can_navigate_back()
 
     def action_navigate_back(self) -> bool:
         if self._album_view_active:
             self._show_grid()
             return True
-        if self._filter_active or self._filter_query:
-            self._filter_active = False
-            self._filter_query = ""
-            self._update_subtitle()
-            self._apply_filter()
-            return True
-        return False
-
-    # ── sort ─────────────────────────────────────────────────────────────────
-
-    def action_cycle_sort(self) -> None:
-        if self._filter_active or self._album_view_active:
-            return
-        idx = (_SORT_KEYS.index(self._sort_key) + 1) % len(_SORT_KEYS)
-        self._sort_key = _SORT_KEYS[idx]
-        self._sort_reverse = self._sort_key == "favorited_at"
-        self._apply_sort()
-
-    def action_toggle_reverse(self) -> None:
-        if self._filter_active or self._album_view_active:
-            return
-        self._sort_reverse = not self._sort_reverse
-        self._apply_sort()
-
-    def _update_subtitle(self) -> None:
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        total = len(self._albums)
-        if self._filter_active:
-            grid.border_subtitle = filter_prompt(self._filter_query)
-        elif self._filter_query:
-            grid.border_subtitle = f"⌕ {self._filter_query}"
-        else:
-            arrow = "↓" if self._sort_reverse else "↑"
-            label = dict(_SORT_OPTIONS)[self._sort_key]
-            grid.border_subtitle = f"{arrow} {label}  ·  {total}"
-
-    def _apply_sort(self) -> None:
-        self._update_subtitle()
-        self._render_grid()
-
-    # ── data ─────────────────────────────────────────────────────────────────
-
-    def _sorted_albums(self) -> list[Album]:
-        def key(a: Album) -> Any:
-            if self._sort_key == "favorited_at":
-                return a.favorited_at or 0
-            if self._sort_key == "artist":
-                return (a.artist or "").lower()
-            if self._sort_key == "title":
-                return (a.title or "").lower()
-            if self._sort_key == "year":
-                return a.year or 0
-            return 0
-
-        return sorted(self._albums, key=key, reverse=self._sort_reverse)
-
-    def _schedule_filter(self) -> None:
-        """Coalesce a burst of filter keystrokes into a single visibility pass."""
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-        self._filter_timer = self.set_timer(0.12, self._apply_filter)
-
-    def _apply_filter(self) -> None:
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-            self._filter_timer = None
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        q = self._filter_query.lower()
-        if not q:
-            ids: set[str] | None = None
-        else:
-            ids = {
-                a.id
-                for a in self._albums
-                if q in (a.title or "").lower() or q in (a.artist or "").lower()
-            }
-        any_visible = grid.filter_cards(ids)
-        self._set_empty(grid, not any_visible and bool(self._albums))
-
-    def _set_empty(self, grid: AlbumGrid, show: bool) -> None:
-        existing = list(grid.query("#grid-empty"))
-        if show and not existing:
-            grid.mount(status_line("No matches.", id="grid-empty"))
-        elif not show and existing:
-            existing[0].remove()
-
-    def _render_grid(self) -> None:
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-            self._filter_timer = None
-        self._render_version += 1
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        grid._cursor = -1
-        self._mount_cards(self._sorted_albums(), self._render_version)
-
-    @work
-    async def _mount_cards(self, albums: list[Album], version: int) -> None:
-        if version != self._render_version:
-            return
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        await grid.clear_cards()
-        if version != self._render_version:
-            return
-        if not albums:
-            await grid.mount(status_line("No favourite albums yet."))
-            return
-        await grid.set_cards([AlbumCard(a, show_artist=True) for a in albums])
-        self._apply_filter()
-        if (keep := self._reselect) is not None:
-            self._reselect = None
-            await grid.select_where(lambda c: isinstance(c, AlbumCard) and c._album.id == keep)
-
-    @work
-    async def _load(self) -> None:
-        app = qapp(self)
-        grid = self.query_one("#fav-albums-grid", AlbumGrid)
-        grid.border_subtitle = "loading…"
-        try:
-            self._albums = list(await app.library.ensure_albums())
-        except Exception as e:
-            grid.border_subtitle = ""
-            await grid.mount(status_line(str(e), error=True))
-            return
-        self._update_subtitle()
-        self._render_grid()
-
-    def favorites_changed(self) -> None:
-        """The favourite albums changed elsewhere (the ``i`` menu, or a
-        background refresh of the library): redraw the grid from the app's
-        cache, the cursor on the album it was on. Before the first load
-        there's nothing to redraw; the load reads the cache anyway."""
-        app = qapp(self)
-        if self._loaded and app.library.albums is not None:
-            card = self.query_one("#fav-albums-grid", AlbumGrid).selected_card()
-            self._reselect = card._album.id if isinstance(card, AlbumCard) else None
-            self._albums = list(app.library.albums)
-            self._update_subtitle()
-            self._render_grid()
+        return super().action_navigate_back()
 
     @work(exclusive=True, group="_load_artist_info")  # a newer request cancels a stale one
     async def _load_artist_info(self, artist_id: str) -> None:

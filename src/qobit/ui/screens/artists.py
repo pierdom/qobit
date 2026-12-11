@@ -1,40 +1,30 @@
-from __future__ import annotations
+"""Favourite Artists: the grid, and an artist page opened inline (with an
+album opened from it)."""
 
-from typing import Any
+from __future__ import annotations
 
 from textual import on, work
 from textual.app import ComposeResult
-from textual.binding import Binding
 from textual.containers import Vertical
-from textual.timer import Timer
-from textual.widget import Widget
 from textual.widgets import ContentSwitcher
 
 from ...qobuz.models import Album, Artist
-from .._filter import TypeToFilter, filter_prompt
-from .._utils import focus_later, qapp, readout, status_line
+from .._utils import focus_later, qapp
 from ..nav import Breadcrumb
-from ..widgets.grid import LIBRARY_TILE_MIN_W
+from ..widgets.grid import LIBRARY_TILE_MIN_W, CardGrid, GridCard
 from .album_detail import AlbumDetailPanel, fit_artist_header
-from .artist_detail import (
-    ArtistHeader,
-    ArtistReleases,
-    ArtistTracks,
-)
+from .artist_detail import ArtistHeader, ArtistReleases, ArtistTracks
 from .cards import AlbumCard, AlbumGrid, ArtistCard, ArtistGrid
-
-_SORT_OPTIONS: list[tuple[str, str]] = [
-    ("favorited_at", "Date Added"),
-    ("name", "Name"),
-]
-_SORT_KEYS = [k for k, _ in _SORT_OPTIONS]
+from .library_tab import GridTab, Sort
 
 
-class ArtistsView(TypeToFilter, Widget):
-    BINDINGS = [
-        Binding("s", "cycle_sort", "Sort"),
-        Binding("r", "toggle_reverse", "Rev"),
-        Binding("/", "start_filter", "Filter"),
+class ArtistsView(GridTab[Artist]):
+    KIND = "artists"
+    TITLE = "Favourite Artists"
+    EMPTY = "No favourite artists yet."
+    SORTS = [
+        Sort("Date Added", lambda a: a.favorited_at or 0, newest_first=True),
+        Sort("Name", lambda a: a.name.lower()),
     ]
 
     DEFAULT_CSS = """
@@ -78,19 +68,7 @@ class ArtistsView(TypeToFilter, Widget):
     """
 
     _view: str = "grid"  # "grid" | "artist" | "album"
-    _loaded: bool = False
-    _reselect: str | None = None  # artist id to put the cursor back on
-    _sort_key: str = "favorited_at"
-    _sort_reverse: bool = True
-    _render_version: int = 0
-    _artists: list[Artist]
-    _current_artist: Artist | None
-    _filter_timer: Timer | None = None
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._artists = []
-        self._current_artist = None
+    _current_artist: Artist | None = None
 
     def compose(self) -> ComposeResult:
         with ContentSwitcher(initial="artists-grid-view", id="artists-switcher"):
@@ -108,9 +86,20 @@ class ArtistsView(TypeToFilter, Widget):
                     with Vertical(id="artist-album-detail-view"):
                         yield AlbumDetailPanel(id="album-panel")
 
-    def on_mount(self) -> None:
-        self.query_one("#fav-artists-grid", ArtistGrid).border_title = readout("Favourite Artists")
-        self._update_subtitle()
+    def _grid(self) -> CardGrid:
+        return self.query_one("#fav-artists-grid", ArtistGrid)
+
+    async def _fetch(self) -> list[Artist]:
+        return await qapp(self).library.ensure_artists()
+
+    def _cached(self) -> list[Artist] | None:
+        return qapp(self).library.artists
+
+    def _card(self, item: Artist) -> GridCard:
+        return ArtistCard(item)
+
+    def _matches(self, item: Artist, query: str) -> bool:
+        return query in item.name.lower()
 
     @property
     def page_artist(self) -> Artist | None:
@@ -133,31 +122,21 @@ class ArtistsView(TypeToFilter, Widget):
         elif depth == 1 and self._view == "album":
             self._show_artist_content()
 
-    def activate(self) -> None:
-        """Called by QobitApp when this tab becomes active: first load, focus."""
-        if not self._loaded:
-            self._loaded = True
-            self._load()
+    def _focus(self) -> None:
         if self._view == "album":
-            focus_later(self, self.query_one("#album-panel", AlbumDetailPanel).focus_tracklist)
+            self.query_one("#album-panel", AlbumDetailPanel).focus_tracklist()
         elif self._view == "artist":
-            focus_later(self, self.query_one("#artist-albums-grid", AlbumGrid).focus)
+            self.query_one("#artist-albums-grid", AlbumGrid).focus()
         else:
-            focus_later(self, self.query_one("#fav-artists-grid", ArtistGrid).focus)
+            super()._focus()
 
-    # ── filter ───────────────────────────────────────────────────────────────
+    # ── the artist opened inline ────────────────────────────────────────────
 
     def _filter_allowed(self) -> bool:
         return self._view == "grid"
 
     def can_navigate_back(self) -> bool:
-        return self._view != "grid" or self._filter_active or bool(self._filter_query)
-
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # Sort and filter act on the grid: hide them on an artist or album page.
-        if action in ("cycle_sort", "toggle_reverse", "start_filter"):
-            return self._view == "grid"
-        return True
+        return self._view != "grid" or super().can_navigate_back()
 
     def action_navigate_back(self) -> bool:
         if self._view == "album":
@@ -166,133 +145,7 @@ class ArtistsView(TypeToFilter, Widget):
         if self._view == "artist":
             self._show_grid()
             return True
-        if self._filter_active or self._filter_query:
-            self._filter_active = False
-            self._filter_query = ""
-            self._update_subtitle()
-            self._apply_filter()
-            return True
-        return False
-
-    # ── sort ─────────────────────────────────────────────────────────────────
-
-    def action_cycle_sort(self) -> None:
-        if self._filter_active or self._view != "grid":
-            return
-        idx = (_SORT_KEYS.index(self._sort_key) + 1) % len(_SORT_KEYS)
-        self._sort_key = _SORT_KEYS[idx]
-        self._sort_reverse = self._sort_key == "favorited_at"
-        self._apply_sort()
-
-    def action_toggle_reverse(self) -> None:
-        if self._filter_active or self._view != "grid":
-            return
-        self._sort_reverse = not self._sort_reverse
-        self._apply_sort()
-
-    def _update_subtitle(self) -> None:
-        grid = self.query_one("#fav-artists-grid", ArtistGrid)
-        total = len(self._artists)
-        if self._filter_active:
-            grid.border_subtitle = filter_prompt(self._filter_query)
-        elif self._filter_query:
-            grid.border_subtitle = f"⌕ {self._filter_query}"
-        else:
-            arrow = "↓" if self._sort_reverse else "↑"
-            label = dict(_SORT_OPTIONS)[self._sort_key]
-            grid.border_subtitle = f"{arrow} {label}  ·  {total}"
-
-    def _apply_sort(self) -> None:
-        self._update_subtitle()
-        self._render_grid()
-
-    # ── data ─────────────────────────────────────────────────────────────────
-
-    def _sorted_artists(self) -> list[Artist]:
-        def key(a: Artist) -> Any:
-            if self._sort_key == "favorited_at":
-                return a.favorited_at or 0
-            if self._sort_key == "name":
-                return a.name.lower()
-            return 0
-
-        return sorted(self._artists, key=key, reverse=self._sort_reverse)
-
-    def _schedule_filter(self) -> None:
-        """Coalesce a burst of filter keystrokes into a single visibility pass."""
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-        self._filter_timer = self.set_timer(0.12, self._apply_filter)
-
-    def _apply_filter(self) -> None:
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-            self._filter_timer = None
-        grid = self.query_one("#fav-artists-grid", ArtistGrid)
-        q = self._filter_query.lower()
-        ids = None if not q else {a.id for a in self._artists if q in a.name.lower()}
-        any_visible = grid.filter_cards(ids)
-        self._set_empty(grid, not any_visible and bool(self._artists))
-
-    def _set_empty(self, grid: ArtistGrid, show: bool) -> None:
-        existing = list(grid.query("#grid-empty"))
-        if show and not existing:
-            grid.mount(status_line("No matches.", id="grid-empty"))
-        elif not show and existing:
-            existing[0].remove()
-
-    def _render_grid(self) -> None:
-        if self._filter_timer is not None:
-            self._filter_timer.stop()
-            self._filter_timer = None
-        self._render_version += 1
-        grid = self.query_one("#fav-artists-grid", ArtistGrid)
-        grid._cursor = -1
-        self._mount_cards(self._sorted_artists(), self._render_version)
-
-    @work
-    async def _mount_cards(self, artists: list[Artist], version: int) -> None:
-        if version != self._render_version:
-            return
-        grid = self.query_one("#fav-artists-grid", ArtistGrid)
-        await grid.clear_cards()
-        if version != self._render_version:
-            return
-        if not artists:
-            await grid.mount(status_line("No favourite artists yet."))
-            return
-        await grid.set_cards([ArtistCard(a) for a in artists])
-        self._apply_filter()
-        if (keep := self._reselect) is not None:
-            self._reselect = None
-            await grid.select_where(lambda c: isinstance(c, ArtistCard) and c.artist.id == keep)
-
-    @work
-    async def _load(self) -> None:
-        app = qapp(self)
-        grid = self.query_one("#fav-artists-grid", ArtistGrid)
-        grid.border_subtitle = "loading…"
-        try:
-            self._artists = list(await app.library.ensure_artists())
-        except Exception as e:
-            grid.border_subtitle = ""
-            await grid.mount(status_line(str(e), error=True))
-            return
-        self._update_subtitle()
-        self._render_grid()
-
-    def favorites_changed(self) -> None:
-        """The followed artists changed elsewhere (the ``i`` menu, or a
-        background refresh of the library): redraw the grid from the app's
-        cache, the cursor on the artist it was on. Before the first load
-        there's nothing to redraw; the load reads the cache anyway."""
-        app = qapp(self)
-        if self._loaded and app.library.artists is not None:
-            card = self.query_one("#fav-artists-grid", ArtistGrid).selected_card()
-            self._reselect = card.artist.id if isinstance(card, ArtistCard) else None
-            self._artists = list(app.library.artists)
-            self._update_subtitle()
-            self._render_grid()
+        return super().action_navigate_back()
 
     # ── navigation ───────────────────────────────────────────────────────────
 

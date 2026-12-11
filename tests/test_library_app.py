@@ -111,8 +111,8 @@ def test_each_kind_of_change_redraws_what_shows_it(ui_app, monkeypatch):
         async with ui_app.run_test(size=(120, 30)):
             base = ui_app.screen_stack[0]
             tracks = _spy(monkeypatch, base.query_one(TracksView), "library_changed")
-            albums = _spy(monkeypatch, base.query_one(AlbumsView), "favorites_changed")
-            artists = _spy(monkeypatch, base.query_one(ArtistsView), "favorites_changed")
+            albums = _spy(monkeypatch, base.query_one(AlbumsView), "library_changed")
+            artists = _spy(monkeypatch, base.query_one(ArtistsView), "library_changed")
             playlists = _spy(monkeypatch, base.query_one(PlaylistsView), "library_changed")
             hearts = _spy(monkeypatch, ui_app, "_refresh_hearts")
             tiles = _spy(monkeypatch, ui_app, "_refresh_followed_tiles")

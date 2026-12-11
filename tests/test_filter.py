@@ -123,3 +123,36 @@ def test_album_grid_filter_then_menu(ui_app):
             await wait_until(pilot, lambda: isinstance(ui_app.screen, ContextMenu))
 
     asyncio.run(run())
+
+
+def test_playlist_grid_filter_hides_cards_and_escape_shows_them_again(ui_app):
+    stub_album_client(ui_app)
+
+    async def playlists():
+        return [
+            {"id": 1, "name": "Jazz Nights", "owner": {"name": "me"}, "tracks_count": 3},
+            {"id": 2, "name": "Running", "owner": {"name": "me"}, "tracks_count": 5},
+        ]
+
+    ui_app._client.get_all_user_playlists = playlists
+
+    def shown(grid):
+        return [c.item_id for c in grid._visible_cards()]
+
+    async def run():
+        async with ui_app.run_test(size=(130, 40)) as pilot:
+            ui_app.action_switch_tab("playlists")
+            view = ui_app.screen.query_one("#view-playlists")
+            grid = view.query_one("#user-playlists-grid")
+            await wait_until(pilot, lambda: len(shown(grid)) == 2)
+            mounted = list(grid.children)
+            await pilot.press("slash", *"jazz", "enter")
+            await wait_until(pilot, lambda: shown(grid) == ["1"])
+            assert list(grid.children) == mounted  # hidden, not remounted
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: len(shown(grid)) == 2)
+            await pilot.press("slash", *"zzz")
+            await wait_until(pilot, lambda: bool(grid.query("#grid-empty")))
+            assert shown(grid) == []
+
+    asyncio.run(run())
