@@ -1,34 +1,27 @@
-"""The cards and grids of albums and artists: the Albums and Artists tabs, the
-artist page's releases, and the Similar artists. Navigation is `widgets/grid.py`."""
+"""The cards of albums, artists and playlists, and their grids: the Albums,
+Artists and Playlists tabs, the artist page's releases, Similar artists. The
+tile and the grid themselves are `widgets/grid.py`."""
 
 from __future__ import annotations
 
 import contextlib
-from typing import Any
 
-from textual import events, work
+from textual import events
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import ScrollableContainer, Vertical
+from textual.containers import Vertical
 from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
-from textual.widget import Widget
 from textual.widgets import Label
-from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
-from ...qobuz.models import Album, Artist
-from .._now_playing import (
-    heart_suffix,
-    plain_if_highlighted,
-)
+from ...qobuz.models import Album, Artist, Playlist
+from .._now_playing import heart_suffix, plain_if_highlighted
 from .._utils import markup_escape, qapp
-from ..widgets.art import Art, load_cover, square_width
-from ..widgets.grid import GRID_CARD_IMG_H, GridNav
+from ..widgets.art import Art
+from ..widgets.grid import GRID_CARD_IMG_H, CardGrid, GridCard
 
 _CARD_IMG_H = 4  # album tiles inside an artist page (title + year only)
-_TILE_MIN_W = 22
 
 
 def is_hires_album(album: Album) -> bool:
@@ -54,7 +47,7 @@ class _YearLine(Label):
             card.refresh_selected(layout=True)
 
 
-class AlbumCard(Widget):
+class AlbumCard(GridCard):
     class Selected(Message):
         def __init__(self, album: Album) -> None:
             super().__init__()
@@ -62,25 +55,16 @@ class AlbumCard(Widget):
 
     DEFAULT_CSS = """
     AlbumCard {
-        layout: horizontal;
         height: 4;
-        padding: 0;
     }
     AlbumCard.full {
         height: 5;  /* GRID_CARD_IMG_H */
     }
     AlbumCard TGPImage {
-        width: 8;
         height: 4;
-        margin-right: 1;
     }
     AlbumCard.full TGPImage {
         height: 5;  /* GRID_CARD_IMG_H */
-    }
-    AlbumCard .card-info {
-        width: 1fr;
-        height: 1fr;
-        layout: vertical;
     }
     AlbumCard .card-title {
         height: 2;
@@ -108,22 +92,33 @@ class AlbumCard(Widget):
         color: $qobit-muted;
         overflow: hidden hidden;
     }
-    /* Selected state: shared by every grid card (.grid-card) and defined
-       once in app_css.py — see the "Grid card selection" block there. */
     """
 
     def __init__(self, album: Album, show_artist: bool = False) -> None:
-        super().__init__(classes="grid-card full" if show_artist else "grid-card")
+        """``show_artist``: a library tile (artist line, full height); else an
+        artist page's smaller tile."""
+        super().__init__(
+            rows=GRID_CARD_IMG_H if show_artist else _CARD_IMG_H,
+            classes="full" if show_artist else "",
+        )
         self._album = album
-        self._show_artist = show_artist
-        self._art_requested = False
 
     @property
     def album(self) -> Album:
         return self._album
 
+    @property
+    def item_id(self) -> str:
+        return self._album.id
+
+    def selected(self) -> Message:
+        return AlbumCard.Selected(self._album)
+
+    async def cover_url(self) -> str | None:
+        return self._album.image_url
+
     def compose(self) -> ComposeResult:
-        yield Art(self._album.title, rows=GRID_CARD_IMG_H if self._show_artist else _CARD_IMG_H)
+        yield Art(self._album.title, rows=self._rows)
         with Vertical(classes="card-info"):
             yield Label(
                 markup_escape(self._album.title), classes="card-title card-primary", markup=True
@@ -154,11 +149,6 @@ class AlbumCard(Widget):
             sep = "\n"
         return plain_if_highlighted(self, Content.assemble(year, sep, hires))
 
-    @property
-    def highlighted(self) -> bool:
-        """Selected in its grid (for plain_if_highlighted)."""
-        return self.has_class("-selected")
-
     def refresh_selected(self, layout: bool = False) -> None:
         """Redraw the year line in the card's colours. Selecting changes no
         text, so no layout pass (it reflows the whole screen); a resize can
@@ -166,120 +156,21 @@ class AlbumCard(Widget):
         with contextlib.suppress(NoMatches):
             self.query_one(".card-year", Label).update(self._year_line(), layout=layout)
 
-    def on_mount(self) -> None:
-        img_h = GRID_CARD_IMG_H if self._show_artist else _CARD_IMG_H
-        square_width(self.query_one(TGPImage), img_h)
-        # Art is fetched lazily by the parent grid's sync_visible_art() once
-        # this card's region is known — not eagerly here — so a 200-card
-        # favourites grid doesn't fire 200 fetches for art never scrolled to.
 
-    def maybe_fetch_art(self) -> None:
-        """Fetch art once, the first time the grid decides this card is within
-        the visible range (+ margin). No-op on repeat calls."""
-        if self._art_requested or not self._album.image_url:
-            return
-        self._art_requested = True
-        self._fetch_art(self._album.image_url)
-
-    @work
-    async def _fetch_art(self, url: str) -> None:
-        await load_cover(self, url)
-
-    def on_click(self) -> None:
-        self.post_message(AlbumCard.Selected(self._album))
-
-
-class AlbumGrid(GridNav, ScrollableContainer):
-    """Scrollable grid of AlbumCards; column count adapts to available width."""
-
-    BINDINGS = [
-        Binding("up", "move('up')", show=False),
-        Binding("down", "move('down')", show=False),
-        Binding("left", "move('left')", show=False),
-        Binding("right", "move('right')", show=False),
-        Binding("pageup", "page('up')", show=False),
-        Binding("pagedown", "page('down')", show=False),
-        Binding("home", "jump_first", show=False),
-        Binding("end", "jump_last", show=False),
-        Binding("enter", "open_selected", "Open album", show=False),
-    ]
-
+class AlbumGrid(CardGrid):
     DEFAULT_CSS = """
-    AlbumGrid {
-        layout: grid;
-        grid-size: 3;
-        grid-rows: 4;
-        grid-gutter: 1 2;
-    }
+    AlbumGrid { grid-rows: 4; }
     """
 
-    _cols: int = 3
-    _cursor: int = -1
 
-    def __init__(self, *args: Any, tile_min_width: int = _TILE_MIN_W, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._tile_min_width = tile_min_width
-
-    def on_focus(self) -> None:
-        if self._cursor == -1:
-            self._move_cursor(0)
-
-    def on_resize(self) -> None:
-        self._cols = max(1, self.content_size.width // self._tile_min_width)
-        self.styles.grid_size_columns = self._cols
-        self._schedule_sync_art()
-
-    def _visible_cards(self) -> list[AlbumCard]:
-        # The cards are the grid's children: a query walked every widget
-        # inside every card, twice per cursor move.
-        return [c for c in self.children if isinstance(c, AlbumCard) and c.display]
-
-    def filter_cards(self, visible_ids: set[str] | None) -> bool:
-        """Hide/show cards by album id without remounting (so the
-        Kitty images are never re-transmitted).  ``None`` shows everything.
-        Returns whether any card is visible."""
-        any_visible = False
-        # Cards not mounted yet may match: mount them all while filtering (a
-        # card listed twice below is harmless).
-        cards = [*(c for c in self.children if isinstance(c, AlbumCard)), *(self._backlog or [])]
-        if visible_ids is not None:
-            self._mount_more(everything=True)
-        for card in cards:
-            vis = visible_ids is None or card._album.id in visible_ids
-            if bool(card.display) != vis:
-                card.display = vis
-            any_visible = any_visible or vis
-        self.scroll_home(animate=False)
-        self.select_first()
-        self.sync_visible_art()
-        return any_visible
-
-    def action_open_selected(self) -> None:
-        if isinstance(card := self.selected_card(), AlbumCard):
-            self.post_message(AlbumCard.Selected(card.album))
-
-
-class ArtistCard(Widget):
+class ArtistCard(GridCard):
     class Selected(Message):
         def __init__(self, artist: Artist) -> None:
             super().__init__()
             self.artist = artist
 
     DEFAULT_CSS = """
-    ArtistCard {
-        layout: horizontal;
-        height: 5;  /* GRID_CARD_IMG_H */
-        padding: 0;
-    }
-    ArtistCard TGPImage {
-        width: 8;
-        height: 5;  /* GRID_CARD_IMG_H */
-        margin-right: 1;
-    }
     ArtistCard .card-info {
-        width: 1fr;
-        height: 1fr;
-        layout: vertical;
         align: left middle;
     }
     ArtistCard .card-name {
@@ -289,16 +180,36 @@ class ArtistCard(Widget):
         text-style: bold;
         overflow: hidden hidden;
     }
-    /* Selected state: shared .grid-card rules in app_css.py. */
     """
 
     def __init__(self, artist: Artist, followed: bool = False) -> None:
         """``followed``: mark with ♥ (used where not every artist is followed,
         like Similar artists)."""
-        super().__init__(classes="grid-card")
+        super().__init__()
         self._artist = artist
         self._followed = followed
-        self._art_requested = False
+
+    @property
+    def artist(self) -> Artist:
+        return self._artist
+
+    @property
+    def item_id(self) -> str:
+        return self._artist.id
+
+    def selected(self) -> Message:
+        return ArtistCard.Selected(self._artist)
+
+    async def cover_url(self) -> str | None:
+        if self._artist.image_url is None:
+            # No photo in the favourites payload: the full artist record (cached,
+            # reused by the artist page) falls back to the newest release cover.
+            try:
+                full = await qapp(self)._client.get_artist_detail(self._artist.id)
+            except QobuzError:
+                return None
+            self._artist.image_url = Artist.from_api(full).image_url
+        return self._artist.image_url
 
     def set_followed(self, followed: bool) -> None:
         if followed == self._followed:
@@ -311,120 +222,74 @@ class ArtistCard(Widget):
         content = Content.assemble(self._artist.name, heart_suffix(self._followed))
         return plain_if_highlighted(self, content)
 
-    @property
-    def highlighted(self) -> bool:
-        """Selected in its grid (for plain_if_highlighted)."""
-        return self.has_class("-selected")
-
     def refresh_selected(self) -> None:
         with contextlib.suppress(NoMatches):
             # Same text, new colours: no layout pass (see AlbumCard's).
             self.query_one(".card-name", Label).update(self._label(), layout=False)
 
-    @property
-    def artist(self) -> Artist:
-        return self._artist
-
     def compose(self) -> ComposeResult:
-        yield Art(self._artist.name, rows=GRID_CARD_IMG_H)
+        yield Art(self._artist.name, rows=self._rows)
         with Vertical(classes="card-info"):
             yield Label(self._label(), classes="card-name card-primary")
 
-    def on_mount(self) -> None:
-        square_width(self.query_one(TGPImage), GRID_CARD_IMG_H)
-        # See AlbumCard.on_mount — art loads lazily via the grid's
-        # sync_visible_art(), not eagerly here.
 
-    def maybe_fetch_art(self) -> None:
-        if self._art_requested:
-            return
-        self._art_requested = True
-        self._fetch_art(self._artist.image_url)
-
-    @work
-    async def _fetch_art(self, url: str | None) -> None:
-        if url is None:
-            # No photo in the favourites payload: the full artist record (cached,
-            # reused by the artist page) falls back to the newest release cover.
-            app = qapp(self)
-            try:
-                full = Artist.from_api(await app._client.get_artist_detail(self._artist.id))
-            except QobuzError:
-                return
-            url = self._artist.image_url = full.image_url
-            if url is None:
-                return
-        await load_cover(self, url)
-
-    def on_click(self) -> None:
-        self.post_message(ArtistCard.Selected(self._artist))
+class ArtistGrid(CardGrid):
+    pass
 
 
-class ArtistGrid(GridNav, ScrollableContainer):
-    """Scrollable grid of ArtistCards; column count adapts to available width."""
-
-    BINDINGS = [
-        Binding("up", "move('up')", show=False),
-        Binding("down", "move('down')", show=False),
-        Binding("left", "move('left')", show=False),
-        Binding("right", "move('right')", show=False),
-        Binding("pageup", "page('up')", show=False),
-        Binding("pagedown", "page('down')", show=False),
-        Binding("home", "jump_first", show=False),
-        Binding("end", "jump_last", show=False),
-        Binding("enter", "open_selected", "Open artist", show=False),
-    ]
+class PlaylistCard(GridCard):
+    class Selected(Message):
+        def __init__(self, playlist: Playlist) -> None:
+            super().__init__()
+            self.playlist = playlist
 
     DEFAULT_CSS = """
-    ArtistGrid {
-        layout: grid;
-        grid-size: 3;
-        grid-rows: 5;
-        grid-gutter: 1 2;
+    PlaylistCard .card-name {
+        height: 2;  /* name 2 + owner + meta + date = 5 rows */
+        width: 1fr;
+        text-style: bold;
+        overflow: hidden hidden;
+    }
+    PlaylistCard .card-secondary {
+        height: 1;
+        width: 1fr;
+        color: $qobit-muted;
+        overflow: hidden hidden;
     }
     """
 
-    _cols: int = 3
-    _cursor: int = -1
+    def __init__(self, playlist: Playlist) -> None:
+        super().__init__()
+        self._playlist = playlist
 
-    def __init__(self, *args: Any, tile_min_width: int = _TILE_MIN_W, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._tile_min_width = tile_min_width
+    @property
+    def playlist(self) -> Playlist:
+        return self._playlist
 
-    def on_focus(self) -> None:
-        if self._cursor == -1:
-            self._move_cursor(0)
+    @property
+    def item_id(self) -> str:
+        return self._playlist.id
 
-    def on_resize(self) -> None:
-        self._cols = max(1, self.content_size.width // self._tile_min_width)
-        self.styles.grid_size_columns = self._cols
-        self._schedule_sync_art()
+    def selected(self) -> Message:
+        return PlaylistCard.Selected(self._playlist)
 
-    def _visible_cards(self) -> list[ArtistCard]:
-        # The cards are the grid's children: a query walked every widget
-        # inside every card, twice per cursor move.
-        return [c for c in self.children if isinstance(c, ArtistCard) and c.display]
+    async def cover_url(self) -> str | None:
+        return self._playlist.image_url
 
-    def filter_cards(self, visible_ids: set[str] | None) -> bool:
-        """Hide/show mounted cards by artist id without remounting (so the
-        Kitty images are never re-transmitted).  ``None`` shows everything.
-        Returns whether any card is visible."""
-        any_visible = False
-        # Cards not mounted yet may match: mount them all while filtering (a
-        # card listed twice below is harmless).
-        cards = [*(c for c in self.children if isinstance(c, ArtistCard)), *(self._backlog or [])]
-        if visible_ids is not None:
-            self._mount_more(everything=True)
-        for card in cards:
-            vis = visible_ids is None or card._artist.id in visible_ids
-            if bool(card.display) != vis:
-                card.display = vis
-            any_visible = any_visible or vis
-        self.scroll_home(animate=False)
-        self.select_first()
-        self.sync_visible_art()
-        return any_visible
+    def compose(self) -> ComposeResult:
+        playlist = self._playlist
+        yield Art(playlist.name, rows=self._rows)
+        with Vertical(classes="card-info"):
+            yield Label(markup_escape(playlist.name), classes="card-name card-primary", markup=True)
+            # Plain text: the CSS gives the muted colour, or the selection's
+            # text colour when selected ([dim] markup halved it there).
+            yield Label(f"by {playlist.owner}", classes="card-owner card-secondary", markup=False)
+            meta = f"{playlist.tracks_count} tracks"
+            if playlist.duration_str:
+                meta += f"  ·  {playlist.duration_str}"
+            yield Label(meta, classes="card-meta card-secondary", markup=False)
+            yield Label(playlist.date_str, classes="card-date card-secondary", markup=False)
 
-    def action_open_selected(self) -> None:
-        if isinstance(card := self.selected_card(), ArtistCard):
-            self.post_message(ArtistCard.Selected(card.artist))
+
+class PlaylistGrid(CardGrid):
+    pass

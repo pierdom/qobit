@@ -84,7 +84,7 @@ each can be tested without the UI. Done, in merge order:
 | Stream resolution | `qobuz/streams.py` | `_play_stream` (what starting a track means) |
 | Radio and mixes | `qobuz/suggestions.py` | the two thin methods that gather history and favourites |
 | Poll tick and end-of-track rule | `audio/watch.py` | the poll thread (`_poll_player`): applies a `Reading` to the reactives, the 5 s state save |
-| Grid navigation and lazy cards | `ui/widgets/grid.py` (`GridNav`), cards in `screens/cards.py` | the Albums, Artists, Playlists tabs and the artist page |
+| Grid navigation and lazy cards | `ui/widgets/grid.py` (`GridCard`, `CardGrid`), cards in `screens/cards.py` | the Albums, Artists, Playlists tabs and the artist page |
 | Library (favourites, playlists) | `library.py` | `toggle_*` (flash), `_on_library_change` (redraws tabs and hearts) |
 | Gapless state and logic | `ui/gapless.py` | `step_to_next` (cursor + transport), `next_track`, `is_local`, `extend_timeline` |
 | Session persistence | `session.py` (`save_player`, `save_queue`, `load`) | the `_restoring` guard, applying a `Session` to the reactives |

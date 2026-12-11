@@ -76,7 +76,8 @@ src/qobit/
     ├── _filter.py       TypeToFilter: `/` filter shared by Tracks/Albums/
     │                    Artists/Playlists (Enter keeps results, Esc clears)
     ├── widgets/lists.py PagedListView (page keys move the cursor; lazy rows)
-    ├── widgets/grid.py  GridNav: the grids' Page/Home/End, lazy cards, art in view
+    ├── widgets/grid.py  GridCard (a tile, its cover) and CardGrid: columns by width,
+    │                    the cursor, Page/Home/End, lazy cards, art in view
     ├── widgets/lyrics.py  LyricsView: the lyrics as a window of rows (no widget per line)
     ├── widgets/transport.py  TransportBar (art, title, progress; click to
     │                    pause/seek)
@@ -92,8 +93,8 @@ src/qobit/
         mixes.py         DailyQ/WeeklyQ cards (d/w or Tab/←→/Enter) + tracks
         search.py        SearchView + TrackItem/AlbumItem/ArtistItem/PlaylistItem
         album_detail.py  AlbumDetailPanel (shared) + AlbumScreen
-        cards.py         AlbumCard/AlbumGrid, ArtistCard/ArtistGrid (the Albums and
-                         Artists tabs, the artist page, Similar artists)
+        cards.py         AlbumCard, ArtistCard, PlaylistCard and their grids (the
+                         library tabs, the artist page, Similar artists)
         artist_detail.py ArtistHeader, ArtistTracks (Top Tracks + the
                          user's favourites by the artist), ArtistReleases,
                          ArtistScreen
@@ -273,7 +274,7 @@ from the device: PipeWire rate-following (needs the
 
 **Lazy mounting, no caps.** Mounting slows as a container grows (rows ~4.5 s
 per 2000, cards ~6 s per 1000). `PagedListView.set_rows` (100 rows) and
-`GridNav.set_cards` (60 cards) mount a first page and the rest as the cursor
+`CardGrid.set_cards` (60 cards) mount a first page and the rest as the cursor
 or scroll nears the end; End mounts everything. The Playback list mounts
 through the playing row plus `_UP_NEXT_PAGE` (its reconcile puts the rest
 in the `PagedListView` backlog), and draws before the favourites load

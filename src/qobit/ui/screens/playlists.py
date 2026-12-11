@@ -5,18 +5,15 @@ from typing import Any
 from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import ScrollableContainer, Vertical
-from textual.message import Message
+from textual.containers import Vertical
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Label
-from textual_image.widget import TGPImage
 
 from ...qobuz.models import Playlist
 from .._filter import TypeToFilter, filter_prompt
-from .._utils import focus_later, markup_escape, qapp, readout, status_line
-from ..widgets.art import Art, load_cover, square_width
-from ..widgets.grid import GRID_CARD_IMG_H, LIBRARY_TILE_MIN_W, GridNav
+from .._utils import focus_later, qapp, readout, status_line
+from ..widgets.grid import LIBRARY_TILE_MIN_W
+from .cards import PlaylistCard, PlaylistGrid
 
 _SORT_OPTIONS: list[tuple[str, str]] = [
     ("updated_at", "Updated"),
@@ -25,153 +22,6 @@ _SORT_OPTIONS: list[tuple[str, str]] = [
     ("owner", "Owner"),
 ]
 _SORT_KEYS = [k for k, _ in _SORT_OPTIONS]
-
-
-class PlaylistCard(Widget):
-    class Selected(Message):
-        def __init__(self, playlist: Playlist) -> None:
-            super().__init__()
-            self.playlist = playlist
-
-    DEFAULT_CSS = """
-    PlaylistCard {
-        layout: horizontal;
-        height: 5;  /* GRID_CARD_IMG_H */
-        padding: 0;
-    }
-    PlaylistCard TGPImage {
-        width: 8;
-        height: 5;  /* GRID_CARD_IMG_H */
-        margin-right: 1;
-    }
-    PlaylistCard .card-info {
-        width: 1fr;
-        height: 1fr;
-        layout: vertical;
-    }
-    PlaylistCard .card-name {
-        height: 2;  /* name 2 + owner + meta + date = 5 rows */
-        width: 1fr;
-        text-style: bold;
-        overflow: hidden hidden;
-    }
-    PlaylistCard .card-owner {
-        height: 1;
-        width: 1fr;
-        color: $qobit-muted;
-        overflow: hidden hidden;
-    }
-    PlaylistCard .card-meta {
-        height: 1;
-        width: 1fr;
-        color: $qobit-muted;
-        overflow: hidden hidden;
-    }
-    PlaylistCard .card-date {
-        height: 1;
-        width: 1fr;
-        color: $qobit-muted;
-        overflow: hidden hidden;
-    }
-    /* Selected state: shared .grid-card rules in app_css.py. */
-    """
-
-    def __init__(self, playlist: Playlist) -> None:
-        super().__init__(classes="grid-card")
-        self._playlist = playlist
-        self._art_requested = False
-
-    @property
-    def playlist(self) -> Playlist:
-        return self._playlist
-
-    def compose(self) -> ComposeResult:
-        yield Art(self._playlist.name, rows=GRID_CARD_IMG_H)
-        with Vertical(classes="card-info"):
-            yield Label(
-                markup_escape(self._playlist.name), classes="card-name card-primary", markup=True
-            )
-            # Plain text: the CSS gives the muted colour, or the selection's
-            # text colour when selected ([dim] markup halved it there).
-            yield Label(
-                f"by {self._playlist.owner}", classes="card-owner card-secondary", markup=False
-            )
-            dur = self._playlist.duration_str
-            meta = f"{self._playlist.tracks_count} tracks"
-            if dur:
-                meta += f"  ·  {dur}"
-            yield Label(meta, classes="card-meta card-secondary", markup=False)
-            date = self._playlist.date_str
-            yield Label(date, classes="card-date card-secondary", markup=False)
-
-    def on_mount(self) -> None:
-        square_width(self.query_one(TGPImage), GRID_CARD_IMG_H)
-        # See AlbumCard.on_mount (cards.py) — art loads lazily via the
-        # grid's sync_visible_art(), not eagerly here.
-
-    def maybe_fetch_art(self) -> None:
-        if self._art_requested or not self._playlist.image_url:
-            return
-        self._art_requested = True
-        self._fetch_art(self._playlist.image_url)
-
-    @work
-    async def _fetch_art(self, url: str) -> None:
-        await load_cover(self, url)
-
-    def on_click(self) -> None:
-        self.post_message(PlaylistCard.Selected(self._playlist))
-
-
-class PlaylistGrid(GridNav, ScrollableContainer):
-    """Scrollable grid of PlaylistCards; column count adapts to available width."""
-
-    BINDINGS = [
-        Binding("up", "move('up')", show=False),
-        Binding("down", "move('down')", show=False),
-        Binding("left", "move('left')", show=False),
-        Binding("right", "move('right')", show=False),
-        Binding("pageup", "page('up')", show=False),
-        Binding("pagedown", "page('down')", show=False),
-        Binding("home", "jump_first", show=False),
-        Binding("end", "jump_last", show=False),
-        Binding("enter", "open_selected", "Open playlist", show=False),
-    ]
-
-    DEFAULT_CSS = """
-    PlaylistGrid {
-        layout: grid;
-        grid-size: 2;
-        grid-rows: 5;  /* GRID_CARD_IMG_H */
-        grid-gutter: 1 2;
-    }
-    """
-
-    _cols: int = 2
-    _cursor: int = -1
-
-    def __init__(self, *args: Any, tile_min_width: int = 50, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._tile_min_width = tile_min_width
-
-    def on_focus(self) -> None:
-        if self._cursor == -1:
-            self._move_cursor(0)
-
-    def on_resize(self) -> None:
-        self._cols = max(1, self.content_size.width // self._tile_min_width)
-        self.styles.grid_size_columns = self._cols
-        self._schedule_sync_art()
-
-    def _visible_cards(self) -> list[PlaylistCard]:
-        # PlaylistGrid has no hide/show filter (filtering remounts instead),
-        # so every mounted card is "visible" in the GridNav sense.
-        return [c for c in self.children if isinstance(c, PlaylistCard)]  # no query: see AlbumGrid
-
-    def action_open_selected(self) -> None:
-        cards = self._visible_cards()
-        if 0 <= self._cursor < len(cards):
-            self.post_message(PlaylistCard.Selected(cards[self._cursor]._playlist))
 
 
 class PlaylistsView(TypeToFilter, Widget):
