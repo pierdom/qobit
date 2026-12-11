@@ -86,6 +86,8 @@ src/qobit/
                          (hero hidden below 100 cols); c clears queue, X history
         timeline.py      SectionHeader (the rules) and TimelineRow (a track row)
         now_playing.py   NowPlayingHero: art, metadata, lamp, artist bio
+        library_tab.py   LibraryTab (sort, `/` filter, load, redraw on a change) and
+                         GridTab (the card grids) for the four library tabs
         tracks.py        favourite tracks: sort, live filter (/)
         artists.py       favourite artists grid + inline artist and album detail
         albums.py        favourite albums grid + inline album detail
@@ -404,9 +406,9 @@ memory there; logout erases it through `library_cache.clear()`, not
 `Library._load` returns the disk copy at once and starts
 `_refresh`, which fetches again and, only if the list differs
 (dataclass `==`), saves it, replaces it and emits `Change(kind, "refresh")`;
-`_on_library_change` redraws (Tracks `library_changed`, Albums/Artists `favorites_changed`, Playlists
-`library_changed`: each redraws and puts the cursor back with
-`select_where`, which mounts only through that item). Unchanged: nothing is
+`_on_library_change` calls `library_changed` on the tab whose `KIND` it is
+(it redraws and puts the cursor back with `select_where`, which mounts only
+through that item). Unchanged: nothing is
 written. A toggle calls `Library._edited` (saves, and bumps
 `_edits` so a refresh started before it is dropped); a refresh is
 also dropped after an account change. Saves run in a thread worker and

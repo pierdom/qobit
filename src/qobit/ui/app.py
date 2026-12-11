@@ -87,6 +87,7 @@ from .now_playing_details import NowPlayingDetails
 from .play_context import UNPLAYABLE, ConnectPlayContext, LocalPlayContext, unplayable_notice
 from .screens.albums import AlbumsView
 from .screens.artists import ArtistsView
+from .screens.library_tab import LibraryTab
 from .screens.mixes import MixesView
 from .screens.playlists import PlaylistsView
 from .screens.queue import QueueView
@@ -820,28 +821,23 @@ class QobitApp(App[None]):
     def _on_library_change(self, change: Change) -> None:
         """A list changed (a toggle, or a background refresh brought a different
         one): update what shows it."""
-        from .screens.playlists import PlaylistsView
-
-        base = self.screen_stack[0]
-        if change.kind == "tracks":
-            with contextlib.suppress(Exception):
-                if change.cause == "toggle" and change.item_id is not None:
-                    self.query_one(TracksView).favorite_changed(change.item_id, bool(change.state))
+        tabs = self.screen_stack[0].query(LibraryTab)
+        for tab in (t for t in tabs if change.kind == t.KIND):
+            with contextlib.suppress(NoMatches):  # mid-recompose (a logout)
+                if (
+                    isinstance(tab, TracksView)
+                    and change.cause == "toggle"
+                    and change.item_id is not None
+                ):  # one row in or out, keeping the scroll and the cursor
+                    tab.favorite_changed(change.item_id, bool(change.state))
                 else:
-                    base.query_one(TracksView).library_changed()
+                    tab.library_changed()
+        if change.kind == "tracks":
             self.queue_version += 1  # the hearts in every track list
-        elif change.kind == "albums":
+        elif change.kind in ("albums", "artists"):
             self._refresh_hearts()
-            with contextlib.suppress(Exception):
-                base.query_one(AlbumsView).favorites_changed()
-        elif change.kind == "artists":
-            self._refresh_hearts()
+        if change.kind == "artists":
             self._refresh_followed_tiles()
-            with contextlib.suppress(Exception):
-                base.query_one(ArtistsView).favorites_changed()
-        else:
-            with contextlib.suppress(Exception):
-                base.query_one(PlaylistsView).library_changed()
 
     async def toggle_favorite(self, track: Track) -> bool:
         """Add/remove a track from the user's Qobuz favourites. Returns the new
