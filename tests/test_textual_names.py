@@ -26,6 +26,7 @@ OVERRIDES = {
     "BINDINGS",
     "COMMANDS",
     "CSS",
+    "DEFAULT_CLASSES",
     "DEFAULT_CSS",
     "TITLE",
     "check_action",

@@ -58,6 +58,22 @@ BASE_CSS = """
        lighter box, larger than its rounded border. (Popups that want a
        surface, like the `i` menu, set it explicitly and win on specificity.) */
     ListView { background: transparent; }
+    /* A panel: a round border, title and subtitle muted at rest, the accent
+       while it has the focus (or `-focused`, set with _utils.set_own_class,
+       when something inside it does). Not :focus-within: a widget matched by
+       such a rule restyles with everything in it on each focus change (the
+       album and playlist panels keep theirs: their tracklist's rule needs it). */
+    .panel {
+        border: round $accent 40%;
+        border-title-color: $qobit-muted;
+        border-title-style: bold;
+        border-subtitle-color: $qobit-muted;
+    }
+    .panel:focus, .panel.-focused {
+        border: round $accent;
+        border-title-color: $qobit-accent-text;
+        border-subtitle-color: $qobit-accent-text;
+    }
     /* Backgrounds: page sections paint none (panels are set apart by their
        round borders), so the theme background, or the terminal's with it
        off, shows through everywhere and both modes look alike. The only

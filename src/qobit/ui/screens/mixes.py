@@ -170,18 +170,9 @@ class MixesView(NowPlayingViewMixin, Widget):
     }
     MixesView #mix-track-list {
         height: 1fr;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         padding: 0 1;
         margin-bottom: 1;
-    }
-    MixesView #mix-track-list:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
@@ -197,7 +188,7 @@ class MixesView(NowPlayingViewMixin, Widget):
         with Horizontal(id="mix-cards"):
             yield MixCard("daily")
             yield MixCard("weekly")
-        yield TrackListView(id="mix-track-list")
+        yield TrackListView(id="mix-track-list", classes="panel")
 
     def on_mount(self) -> None:
         tl = self.query_one("#mix-track-list", TrackListView)

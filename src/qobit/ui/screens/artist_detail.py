@@ -145,15 +145,6 @@ class ArtistTracks(_TitleSwitch, Widget):
     ArtistTracks TrackListView {
         width: 1fr;
         height: 1fr;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-subtitle-color: $qobit-muted;
-        border-title-style: bold;
-    }
-    ArtistTracks TrackListView:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     ArtistTracks.-columns #artist-favs { margin-left: 1; }
     """
@@ -163,8 +154,8 @@ class ArtistTracks(_TitleSwitch, Widget):
     _fav_ids: tuple[str, ...] = ()
 
     def compose(self) -> ComposeResult:
-        yield TrackListView(id="top-tracks")
-        yield TrackListView(id="artist-favs")
+        yield TrackListView(id="top-tracks", classes="panel")
+        yield TrackListView(id="artist-favs", classes="panel")
 
     def on_mount(self) -> None:
         app = self.app
@@ -318,15 +309,6 @@ class ArtistReleases(_TitleSwitch, Widget):
         display: none;
         height: 1fr;
         grid-rows: 5;  /* GRID_CARD_IMG_H */
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
-    }
-    ArtistReleases #similar-artists:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
@@ -340,8 +322,8 @@ class ArtistReleases(_TitleSwitch, Widget):
         self._similar_count: int | None = None
 
     def compose(self) -> ComposeResult:
-        yield AlbumGrid(id=self._albums_id)
-        yield ArtistGrid(id="similar-artists")
+        yield AlbumGrid(id=self._albums_id, classes="panel")
+        yield ArtistGrid(id="similar-artists", classes="panel")
 
     @property
     def albums(self) -> AlbumGrid:
@@ -458,15 +440,6 @@ class ArtistHeader(Widget):
     ArtistHeader .ah-bio-section {
         width: 1fr;
         height: 7;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-subtitle-color: $qobit-muted;
-        border-title-style: bold;
-    }
-    ArtistHeader .ah-bio-section:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     ArtistHeader .ah-bio {
         width: 1fr;
@@ -477,15 +450,6 @@ class ArtistHeader(Widget):
         width: 32;
         height: 7;
         margin-left: 1;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
-    }
-    ArtistHeader .ah-similar:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     ArtistHeader.-similar .ah-similar { display: block; }
     ArtistHeader .ah-similar ListItem { height: 1; padding: 0 1; }
@@ -500,9 +464,9 @@ class ArtistHeader(Widget):
 
     def compose(self) -> ComposeResult:
         yield Art(classes="ah-image")
-        with VerticalScroll(classes="ah-bio-section"):
+        with VerticalScroll(classes="ah-bio-section panel"):
             yield Label("", classes="ah-bio")
-        yield ListView(classes="ah-similar")
+        yield ListView(classes="ah-similar panel")
 
     def on_mount(self) -> None:
         square_width(self.query_one(TGPImage), 7)

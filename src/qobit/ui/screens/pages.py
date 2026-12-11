@@ -92,16 +92,7 @@ class ArtistPage(Vertical):
     ArtistPage #artist-albums {
         height: 1fr;
         grid-rows: 4;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-subtitle-color: $qobit-muted;
-        border-title-style: bold;
         padding: 0 1 0 1;
-    }
-    ArtistPage #artist-albums:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 

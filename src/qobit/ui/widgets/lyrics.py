@@ -80,6 +80,7 @@ def _centred(row: str, width: int) -> str:
 
 
 class LyricsView(Widget):
+    DEFAULT_CLASSES = "panel"
     can_focus = True
     BINDINGS = [
         Binding("up", "scroll_up", "Scroll up", show=False),
@@ -91,17 +92,8 @@ class LyricsView(Widget):
     DEFAULT_CSS = """
     LyricsView {
         height: 1fr;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         padding: 0 2;
-    }
-    LyricsView:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
