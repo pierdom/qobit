@@ -33,23 +33,16 @@ class PlaylistsView(GridTab[Playlist]):
     PlaylistsView PlaylistGrid {
         height: 1fr;
         grid-rows: 5;  /* GRID_CARD_IMG_H */
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         padding: 0 1 0 1;
-    }
-    PlaylistsView PlaylistGrid:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
     def compose(self) -> ComposeResult:
         with Vertical(id="playlists-grid-view"):
-            yield PlaylistGrid(id="user-playlists-grid", tile_min_width=LIBRARY_TILE_MIN_W)
+            yield PlaylistGrid(
+                id="user-playlists-grid", classes="panel", tile_min_width=LIBRARY_TILE_MIN_W
+            )
 
     def _grid(self) -> CardGrid:
         return self.query_one("#user-playlists-grid", PlaylistGrid)

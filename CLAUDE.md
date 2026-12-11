@@ -542,7 +542,11 @@ The Playback list's rebuild also keeps a cursor the user moved. Tests:
 
 **Visual rules** (check every UI change on a rendered screenshot, never on
 computed styles: they misled three times):
-- Borders and dividers are `round`; no heavy, solid or double lines.
+- Borders and dividers are `round`; no heavy, solid or double lines. A
+  bordered panel takes the `panel` class (`app_css.py`: muted title at rest,
+  the accent on `:focus` or `-focused`); its own CSS keeps only its size and
+  alignment. Never `:focus-within` on a big widget: Textual then restyles it
+  and everything inside it on every focus change.
 - The app inset is `Screen { padding: 0 1 }`; `ModalScreen { padding: 0 }`
   undoes it, or Textual draws the page behind a modal one column right.
 - Never tint behind a modal (`ModalScreen { background: transparent }`): Kitty

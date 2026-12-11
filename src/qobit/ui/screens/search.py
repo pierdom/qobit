@@ -155,23 +155,14 @@ class SearchView(NowPlayingViewMixin, Widget):
     #artists-results, #tracks-results, #albums-results {
         height: 1fr;
         margin: 0;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-subtitle-color: $qobit-muted;
-        border-title-style: bold;
-    }
-    #artists-results:focus, #tracks-results:focus, #albums-results:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Search Qobuz…", id="search-input")
-        yield ListView(id="artists-results")
-        yield TrackListView(id="tracks-results")
-        yield ListView(id="albums-results")
+        yield ListView(id="artists-results", classes="panel")
+        yield TrackListView(id="tracks-results", classes="panel")
+        yield ListView(id="albums-results", classes="panel")
 
     def on_mount(self) -> None:
         self.query_one("#search-input", Input).border_subtitle = "⏎"

@@ -36,17 +36,8 @@ class ArtistsView(GridTab[Artist]):
     ArtistsView ArtistGrid {
         height: 1fr;
         grid-rows: 5;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         padding: 0 1 0 1;
-    }
-    ArtistsView ArtistGrid:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     ArtistsView #artist-detail-view { height: 1fr; }
     """
@@ -56,7 +47,9 @@ class ArtistsView(GridTab[Artist]):
     def compose(self) -> ComposeResult:
         with ContentSwitcher(initial="artists-grid-view", id="artists-switcher"):
             with Vertical(id="artists-grid-view"):
-                yield ArtistGrid(id="fav-artists-grid", tile_min_width=LIBRARY_TILE_MIN_W)
+                yield ArtistGrid(
+                    id="fav-artists-grid", classes="panel", tile_min_width=LIBRARY_TILE_MIN_W
+                )
             with Vertical(id="artist-detail-view"):
                 yield Breadcrumb()
                 yield ArtistPage()

@@ -38,17 +38,8 @@ class AlbumsView(GridTab[Album]):
         height: 1fr;
         grid-rows: 5;  /* GRID_CARD_IMG_H */
         grid-gutter: 1 2;  /* same gaps as the Artists and Playlists grids */
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         padding: 0 1 0 1;
-    }
-    AlbumsView AlbumGrid:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     """
 
@@ -57,7 +48,9 @@ class AlbumsView(GridTab[Album]):
     def compose(self) -> ComposeResult:
         with ContentSwitcher(initial="albums-grid-view", id="albums-switcher"):
             with Vertical(id="albums-grid-view"):
-                yield AlbumGrid(id="fav-albums-grid", tile_min_width=LIBRARY_TILE_MIN_W)
+                yield AlbumGrid(
+                    id="fav-albums-grid", classes="panel", tile_min_width=LIBRARY_TILE_MIN_W
+                )
             with Vertical(id="albums-album-view"):
                 yield Breadcrumb()
                 yield AlbumPage()

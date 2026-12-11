@@ -8,10 +8,11 @@ refactor that must not change the look can be checked by a diff.
     CSSDUMP_OUT=/tmp/after uv run pytest tests/render_dump.py -q
     diff -rq /tmp/before /tmp/after
 
-48 files: Playback, Tracks, the Albums, Artists and Playlists grids, the Mixes
+56 files: Playback, Tracks, the Albums, Artists and Playlists grids, the Mixes
 tab, an artist page (releases, top tracks, similar), an album opened in the
 Albums tab, an artist opened in the Artists tab and an album opened from it,
-an album page, and an album opened from an artist page; in cyberdeck,
+an album page, an album opened from an artist page, Search with results
+and the lyrics page; in cyberdeck,
 ayu-light and two transparent variants. Scenes are driven by keys and public
 constructors, so the same scene runs before and after a refactor. Animations are off
 (the wordmark and the meter move); two runs of the same code are identical.
@@ -106,6 +107,12 @@ def _stub(app) -> None:
         return {**album_pages.ALBUM, "id": album_id}
 
     app._client.get_album = album
+
+    async def search(query, type, limit):  # the client's parameter names
+        items = {"tracks": FAVS[:5], "albums": _albums()[:5], "artists": ARTISTS[:5]}[type]
+        return {type: {"items": items}}
+
+    app._client.search = search
     app._client.get_all_favorite_artists = artists
     app._client.get_all_user_playlists = playlists
     app._client.get_artist_detail = artist_page
@@ -213,6 +220,21 @@ async def _scene(app, pilot, name: str) -> None:
         await _grid_ready(app, pilot, AlbumGrid)
         await pilot.press("enter")
         await _album_listed(app, pilot)
+    elif name == "search":
+        from qobit.ui.widgets.lists import TrackListView
+
+        app.action_switch_tab("search")
+        await wait_until(
+            pilot, lambda: app.focused is not None and app.focused.id == "search-input"
+        )
+        await pilot.press(*"miles", "enter")
+        await wait_until(
+            pilot, lambda: len(app.screen.query_one("#tracks-results", TrackListView)) == 5
+        )
+    elif name == "lyrics-page":
+        from qobit.ui.screens.lyrics import LyricsScreen
+
+        await app.push_screen(LyricsScreen())
     elif name == "mixes":
         app.action_switch_tab("mixes")
         await wait_until(pilot, lambda: app.base_tab() == "mixes", timeout=10)
@@ -236,6 +258,8 @@ async def _scene(app, pilot, name: str) -> None:
         "artists-album",
         "album-page",
         "artist-page-album",
+        "search",
+        "lyrics-page",
     ],
 )
 @pytest.mark.parametrize(

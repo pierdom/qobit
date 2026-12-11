@@ -52,16 +52,7 @@ class QueueView(Widget):
     QueueView #queue-list {
         width: 3fr;
         margin-right: 1;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
-    }
-    QueueView #queue-list:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     /* The right pane: the hero and the lyrics (see _relayout for which show).
        One above the other by default, side by side when -side. */
@@ -87,7 +78,7 @@ class QueueView(Widget):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="queue-body"):
-            yield TrackListView(id="queue-list")
+            yield TrackListView(id="queue-list", classes="panel")
             with Container(id="side"):
                 yield NowPlayingHero(id="now-hero")
                 yield LyricsView(id="lyrics-panel")

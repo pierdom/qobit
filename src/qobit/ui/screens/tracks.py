@@ -69,17 +69,8 @@ class TracksView(NowPlayingViewMixin, LibraryTab[Track]):
     TracksView #tracks-container {
         height: 1fr;
         layout: vertical;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-title-style: bold;
-        border-subtitle-color: $qobit-muted;
         border-subtitle-align: right;
         margin: 0;
-    }
-    TracksView #tracks-container.-focused {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
     }
     TracksView ListView {
         height: 1fr;
@@ -88,7 +79,7 @@ class TracksView(NowPlayingViewMixin, LibraryTab[Track]):
     """
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="tracks-container"):
+        with Vertical(id="tracks-container", classes="panel"):
             yield TrackListView(id="fav-tracks")
 
     def on_mount(self) -> None:  # LibraryTab.on_mount runs too (Textual calls each)
