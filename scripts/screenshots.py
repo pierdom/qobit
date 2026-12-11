@@ -342,14 +342,14 @@ async def play(app, pilot: Pilot) -> None:
     from qobit.qobuz.models import Album, StreamUrl
 
     artist, title = NOW_PLAYING
-    tracks = await app.ensure_favorite_tracks()
+    tracks = await app.library.ensure_tracks()
     mine = next((t for t in tracks if (t.artist, t.title) == (artist, title)), None)
     if mine is None:
         sys.exit(f"{artist} - {title} isn't one of your favourite tracks.")
     album = Album.from_api(await app._client.get_album(mine.album_id))
     now = next(t for t in album.tracks if t.id == mine.id)
     after = album.tracks[album.tracks.index(now) + 1 :]
-    shelf = [a for a in await app.ensure_favorite_albums() if a.artist == artist]
+    shelf = [a for a in await app.library.ensure_albums() if a.artist == artist]
     for other in shelf:  # the artist's other favourite albums follow
         if other.id != album.id:
             after += Album.from_api(await app._client.get_album(other.id)).tracks[:5]
@@ -424,24 +424,24 @@ async def scene_artists(app, pilot: Pilot, fonts: Fonts) -> None:
 
 async def scene_artist(app, pilot: Pilot, fonts: Fonts) -> None:
     view = await tab(app, pilot, "artists")
-    artists = await app.ensure_favorite_artists()
+    artists = await app.library.ensure_artists()
     artist = next((a for a in artists if a.name == ARTIST_PAGE), None) or artists[0]
-    view._open_artist(artist)
+    view.show_artist(artist)
     await settle(app, pilot)
 
 
 async def scene_albums(app, pilot: Pilot, fonts: Fonts) -> None:
     view = base_view(app, "artists")
-    if view._view != "grid":  # back from the artist page
+    if view.detail_open:  # back from the artist page
         view.action_navigate_back()
     await tab(app, pilot, "albums")
 
 
 async def scene_album(app, pilot: Pilot, fonts: Fonts) -> None:
     view = await tab(app, pilot, "albums")
-    albums = await app.ensure_favorite_albums()
+    albums = await app.library.ensure_albums()
     album = next((a for a in albums if (a.artist, a.title) == ALBUM_PAGE), albums[0])
-    view._open_album(album)
+    view.show_album(album)
     await settle(app, pilot)
 
 

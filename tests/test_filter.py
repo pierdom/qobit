@@ -117,7 +117,7 @@ def test_album_grid_filter_then_menu(ui_app):
             await wait_until(pilot, lambda: grid.selected_card() and ui_app.focused is grid)
             await pilot.press("slash", *"kind", "enter")
             await wait_until(pilot, lambda: not view._filter_active and grid.selected_card())
-            assert not view._album_view_active  # Enter didn't open the album
+            assert not view.detail_open  # Enter didn't open the album
             assert view._filter_query == "kind"
             await pilot.press("i")
             await wait_until(pilot, lambda: isinstance(ui_app.screen, ContextMenu))

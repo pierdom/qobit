@@ -42,15 +42,17 @@ def test_tracklist_stays_visible(ui_app, where, rows):
     asyncio.run(run())
 
 
-def test_artists_tab_header_comes_back_with_the_artist(ui_app):
+@pytest.mark.parametrize("where", ["artists", "artist-page"])
+def test_the_artist_header_comes_back_with_the_artist(ui_app, where):
+    """At 32 rows an album opened from an artist takes the header's rows;
+    Escape back to the artist (tab or pushed page) shows it again."""
     stub_album_client(ui_app)
 
     async def run():
         async with ui_app.run_test(size=(130, 32)) as pilot:
-            _panel, header = await open_album(ui_app, pilot, "artists")
-            assert not header.display  # given to the album at 32 rows
-            view = ui_app.screen_stack[0].query_one("#view-artists")
-            view._show_artist_content()
+            _panel, header = await open_album(ui_app, pilot, where)
+            assert not header.display
+            ui_app.action_back()
             await pilot.pause(0.2)
             assert header.display
 

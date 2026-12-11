@@ -177,8 +177,8 @@ async def _scene(app, pilot, name: str) -> None:
         app.action_switch_tab("playlists")
         await wait_until(pilot, lambda: len(list(app.screen.query(".grid-card"))) >= 6, timeout=15)
     elif name == "artist-page":
-        from qobit.ui.screens.artist_detail import ArtistScreen
         from qobit.ui.screens.cards import AlbumCard
+        from qobit.ui.screens.pages import ArtistScreen
 
         await app.push_screen(ArtistScreen("r1"))
         await wait_until(pilot, lambda: len(app.screen.query(AlbumCard)) == 6, timeout=15)
@@ -200,13 +200,13 @@ async def _scene(app, pilot, name: str) -> None:
             await _album_listed(app, pilot)
     elif name == "album-page":
         from qobit.qobuz.models import Album
-        from qobit.ui.screens.album_detail import AlbumScreen
+        from qobit.ui.screens.pages import AlbumScreen
 
         await app.push_screen(AlbumScreen(Album.from_api(album_pages.ALBUM)))
         await _album_listed(app, pilot)
     elif name == "artist-page-album":
-        from qobit.ui.screens.artist_detail import ArtistScreen
         from qobit.ui.screens.cards import AlbumCard, AlbumGrid
+        from qobit.ui.screens.pages import ArtistScreen
 
         await app.push_screen(ArtistScreen("r1"))
         await wait_until(pilot, lambda: len(app.screen.query(AlbumCard)) == 6, timeout=15)

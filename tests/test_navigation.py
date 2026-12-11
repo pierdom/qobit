@@ -9,7 +9,7 @@ import asyncio
 from conftest import StubClient
 
 from qobit.qobuz.models import Album
-from qobit.ui.screens.album_detail import AlbumScreen
+from qobit.ui.screens.pages import AlbumScreen
 
 
 async def _get_album(self, album_id):

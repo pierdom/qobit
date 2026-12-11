@@ -9,8 +9,8 @@ import asyncio
 import pytest
 from album_pages import ALBUM, open_album, stub_album_client, wait_until
 
-from qobit.ui.screens.artist_detail import ArtistScreen
 from qobit.ui.screens.context_menu import ContextMenu, MenuOption
+from qobit.ui.screens.pages import ArtistScreen
 
 
 def _labels(menu: ContextMenu) -> list[str]:

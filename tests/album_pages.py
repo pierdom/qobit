@@ -1,14 +1,16 @@
 """Shared by the album/artist page UI tests: a 14-track album, its artist,
 a client stub that serves them, and opening the album in each place it shows
-(the album page, the Albums tab, the Artists tab)."""
+(the album page, the Albums tab, the Artists tab, an artist page)."""
 
 from __future__ import annotations
 
 import time
 
 from qobit.qobuz.models import Album, Artist
-from qobit.ui.screens.album_detail import AlbumDetailPanel, AlbumScreen
+from qobit.ui.screens.album_detail import AlbumDetailPanel
 from qobit.ui.screens.artist_detail import ArtistHeader
+from qobit.ui.screens.cards import AlbumCard
+from qobit.ui.screens.pages import AlbumScreen, ArtistPage, ArtistScreen
 
 ALBUM = {
     "id": "a1",
@@ -55,15 +57,21 @@ async def open_album(app, pilot, where: str) -> tuple[AlbumDetailPanel, ArtistHe
     if where == "page":
         await app.push_screen(AlbumScreen(album))
         host = app.screen
+    elif where == "artist-page":
+        await app.push_screen(ArtistScreen(ARTIST["id"]))
+        host = app.screen
+        host.query_one(ArtistPage).post_message(AlbumCard.Selected(album))
     else:
         base = app.screen_stack[0]
         app.action_switch_tab(where)
         host = base.query_one(f"#view-{where}")
         await wait_until(pilot, lambda: host.display)
         if where == "artists":
-            host._open_artist(Artist.from_api(ARTIST))
-            await wait_until(pilot, lambda: host._view == "artist")
-        host._open_album(album)
+            host.show_artist(Artist.from_api(ARTIST))
+            await wait_until(pilot, lambda: host.detail_open)
+            host.query_one(ArtistPage).post_message(AlbumCard.Selected(album))
+        else:
+            host.show_album(album)
     panel = host.query_one(AlbumDetailPanel)
     tracks = len(ALBUM["tracks"]["items"])
     await wait_until(pilot, lambda: len(panel.query_one(".detail-tracklist").children) == tracks)

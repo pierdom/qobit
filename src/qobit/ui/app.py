@@ -1517,7 +1517,7 @@ class QobitApp(App[None]):
     def open_artist(self, artist_id: str) -> None:
         """Open an artist page over the current one (`g`, `i`, Similar); the
         breadcrumb trail shows where it was opened from."""
-        from .screens.artist_detail import ArtistScreen
+        from .screens.pages import ArtistScreen
 
         self.push_screen(ArtistScreen(artist_id))
 
