@@ -344,6 +344,9 @@ class QobitApp(App[None]):
     # Bit-perfect verdict for the playing track (audio.verify.check_signal):
     # None until checked (a couple of seconds in) and after a track change.
     signal: reactive[Signal | None] = reactive(None)
+    # The theme background is off: the terminal's own shows through (`b`).
+    # Pages set their `-transparent` class from it when they open.
+    transparent: bool = False
 
     def __init__(
         self,
@@ -1584,7 +1587,7 @@ class QobitApp(App[None]):
             ctx.renderer.report()
 
     def _refresh_truecolor_filter(self, theme: TerminalTheme) -> None:
-        if not getattr(self, "_transparent", False) or self.native_ansi_color:
+        if not self.transparent or self.native_ansi_color:
             super()._refresh_truecolor_filter(theme)
             return
         for index, flt in enumerate(self._filters):
@@ -1593,18 +1596,18 @@ class QobitApp(App[None]):
                 return
 
     def action_toggle_background(self) -> None:
-        self._transparent = not getattr(self, "_transparent", False)
+        self.transparent = not self.transparent
         for screen in self.screen_stack:
-            screen.set_class(self._transparent, "-transparent")
+            screen.set_class(self.transparent, "-transparent")
         for index, flt in enumerate(self._filters):
             if isinstance(flt, (_ANSIToTruecolor, _TransparentANSIToTruecolor)):
                 theme = flt._terminal_theme
-                if self._transparent:
+                if self.transparent:
                     self._filters[index] = _TransparentANSIToTruecolor(theme, enabled=True)
                 else:
                     self._filters[index] = _ANSIToTruecolor(theme, enabled=True)
                 break
-        set_transparent_background(self._transparent)
+        set_transparent_background(self.transparent)
         # self.refresh(layout=True) alone leaves stale `background: transparent`
         # (Textual's own alpha=0, not the `ansi_default` this toggle needs) on
         # any widget Textual hasn't recomputed styles for yet at the moment of

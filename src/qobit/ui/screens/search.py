@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -23,9 +22,6 @@ from .._now_playing import (
 )
 from .._utils import qapp, readout, status_line
 from ..widgets.lists import TrackListView
-
-if TYPE_CHECKING:
-    pass
 
 ICON_TRACK = "♪"
 ICON_ARTIST = "⊙"

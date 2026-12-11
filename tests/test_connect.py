@@ -115,8 +115,6 @@ def test_next_after_respects_loop_modes():
     assert q.next_after(1) is None
     assert q.next_after(1, LOOP_ALL) == QueueItem(0, 10)
     assert q.next_after(1, LOOP_ONE) == QueueItem(1, 11)
-    assert q.previous_before(1) == QueueItem(0, 10)
-    assert q.previous_before(0) is None
 
 
 # ── ConnectRenderer ──────────────────────────────────────────────────────────

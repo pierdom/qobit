@@ -99,10 +99,3 @@ class ServerQueue:
         if loop == LOOP_ALL and order:
             return order[0]
         return None
-
-    def previous_before(self, item_id: int) -> QueueItem | None:
-        order = self.play_order()
-        ids = [it.item_id for it in order]
-        if item_id not in ids or ids.index(item_id) == 0:
-            return None
-        return order[ids.index(item_id) - 1]

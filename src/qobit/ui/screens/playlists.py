@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import ScrollableContainer, Vertical
-from textual.css.query import NoMatches
 from textual.message import Message
 from textual.timer import Timer
 from textual.widget import Widget
@@ -16,13 +14,9 @@ from textual_image.widget import TGPImage
 
 from ...qobuz.models import Playlist
 from .._filter import TypeToFilter, filter_prompt
-from .._images import fetch_image
 from .._utils import focus_later, markup_escape, qapp, readout, status_line
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.grid import GRID_CARD_IMG_H, LIBRARY_TILE_MIN_W, GridNav
-
-if TYPE_CHECKING:
-    pass
 
 _SORT_OPTIONS: list[tuple[str, str]] = [
     ("updated_at", "Updated"),
@@ -31,8 +25,6 @@ _SORT_OPTIONS: list[tuple[str, str]] = [
     ("owner", "Owner"),
 ]
 _SORT_KEYS = [k for k, _ in _SORT_OPTIONS]
-
-# Same tile size as the Albums and Artists grids (widgets.grid.GRID_CARD_IMG_H).
 
 
 class PlaylistCard(Widget):
@@ -125,10 +117,7 @@ class PlaylistCard(Widget):
 
     @work
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                await self.query_one(Art).show(img)
+        await load_cover(self, url)
 
     def on_click(self) -> None:
         self.post_message(PlaylistCard.Selected(self._playlist))

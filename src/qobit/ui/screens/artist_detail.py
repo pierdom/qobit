@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import events, on, work
 from textual.app import ComposeResult
@@ -16,7 +16,6 @@ from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
 from ...qobuz.models import Album, Artist, Track
-from .._images import fetch_image
 from .._now_playing import (
     GUTTER_ICON,
     GUTTER_NUM,
@@ -29,15 +28,12 @@ from .._now_playing import (
 from .._utils import markup_escape, qapp, readout, strip_html
 from ..nav import QobitFooter, page_header
 from ..themes import HEART, theme_color
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
 from ..widgets.transport import TransportBar
 from .album_detail import AlbumDetailPanel
 from .cards import AlbumCard, AlbumGrid, ArtistCard, ArtistGrid
 from .search import ICON_TRACK
-
-if TYPE_CHECKING:
-    pass
 
 
 class ArtistTrackRow(NowPlayingRowMixin, ListItem):
@@ -604,10 +600,7 @@ class ArtistHeader(Widget):
 
     @work(exclusive=True, group="_fetch_image")  # a newer request cancels a stale one
     async def _fetch_image(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(TGPImage).image = img
+        await load_cover(self, url)
 
 
 class ArtistScreen(Screen):
@@ -675,7 +668,7 @@ class ArtistScreen(Screen):
         yield QobitFooter()
 
     def on_mount(self) -> None:
-        self.set_class(getattr(self.app, "_transparent", False), "-transparent")
+        self.set_class(qapp(self).transparent, "-transparent")
         self.query_one(ArtistHeader).show_loading()
         self.run_worker(self.query_one(ArtistReleases).set_artist(self._artist_id))
         self._load_detail()

@@ -17,7 +17,7 @@ from qobit import config, library_cache, store
 from qobit.lyrics import LyricsService
 from qobit.lyrics import cache as lyrics_cache
 from qobit.ui import _images
-from qobit.ui.screens import now_playing as now_playing_module
+from qobit.ui.widgets import art as art_module
 
 
 class FakeKeyring:
@@ -155,8 +155,5 @@ def ui_app(monkeypatch):
     monkeypatch.setattr(app_module, "MediaKeys", _NoOpMediaKeys)
     monkeypatch.setattr(app_module, "QobuzClient", StubClient)
     monkeypatch.setattr(app_module, "set_saved_theme", lambda *_: None)
-    monkeypatch.setattr(now_playing_module, "fetch_image", _no_image)
-    from qobit.ui.widgets import transport
-
-    monkeypatch.setattr(transport, "fetch_image", _no_image)
+    monkeypatch.setattr(art_module, "fetch_image", _no_image)
     return app_module.QobitApp(connect=False)

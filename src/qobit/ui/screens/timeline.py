@@ -13,6 +13,7 @@ from textual.css.query import NoMatches
 from textual.events import Resize
 from textual.widgets import Label, ListItem
 
+from ...formatting import clock
 from ...qobuz.models import Track
 from .._now_playing import (
     GUTTER_NUM,
@@ -37,9 +38,7 @@ def _meta(t: Track) -> str:
 def total_time(tracks: list[Track]) -> str:
     """Playing time of ``tracks`` (m:ss, h:mm:ss from an hour), "" if unknown."""
     secs = sum(t.duration for t in tracks)
-    h, rest = divmod(secs, 3600)
-    m, sec = divmod(rest, 60)
-    return "" if not secs else f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+    return clock(secs) if secs else ""
 
 
 class SectionHeader(ListItem):

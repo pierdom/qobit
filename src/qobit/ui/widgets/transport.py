@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -11,27 +10,19 @@ from textual.app import ComposeResult
 from textual.color import Color
 from textual.constants import DIM_FACTOR
 from textual.content import Content
-from textual.css.query import NoMatches
 from textual.message import Message
 from textual.reactive import reactive
 from textual.widget import Widget
 from textual_image.widget import TGPImage
 
-from ...formatting import quality_text
-from .._images import fetch_image
+from ...formatting import clock, quality_text
 from .._utils import qapp
 from ..themes import BAR_END, BAR_START, HIRES, MUTED, READOUT, theme_color, theme_text_color
-from .art import Art, square_width
+from .art import Art, load_cover, square_width
 
 if TYPE_CHECKING:
     from ...qobuz.models import Track
     from ..app import QobitApp
-
-
-def _fmt(secs: float) -> str:
-    h, r = divmod(int(max(0.0, secs)), 3600)
-    m, s = divmod(r, 60)
-    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
 # Eighths of a cell: the bar's leading edge moves a fraction of a cell at a
@@ -70,7 +61,7 @@ def _tip_background(app: object, accent: str) -> str | None:
     """The tip cell's background (see TIP_TINT), or None where the colour
     behind it isn't known (theme background off: the terminal's) or can't be
     blended (ANSI themes)."""
-    if getattr(app, "_transparent", False):
+    if getattr(app, "transparent", False):
         return None
     background = getattr(app, "theme_variables", {}).get("background", "")  # no fallback
     if not (accent.startswith("#") and background.startswith("#")):
@@ -132,7 +123,7 @@ class _TransportContent(Widget):
             self.album, no_wrap=True, overflow="ellipsis", style=theme_color(self.app, MUTED)
         )
 
-        time_str = f" {_fmt(self.position)} / {_fmt(self.duration)}"
+        time_str = f" {clock(self.position)} / {clock(self.duration)}"
         bar_w = max(1, w - len(time_str))
         self._bar_w = bar_w
 
@@ -382,7 +373,4 @@ class TransportBar(Widget):
 
     @work(exclusive=True, group="_fetch_art")  # a newer request cancels a stale one
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(TGPImage).image = img
+        await load_cover(self, url)

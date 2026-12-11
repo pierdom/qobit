@@ -243,7 +243,7 @@ def test_the_session_token_travels_in_a_header_never_the_url():
     client.restore_session("123", "secret-token", ["s"])
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     asyncio.run(client.search("x"))
-    asyncio.run(client._post("favorite/create", track_ids="1"))
+    asyncio.run(client.set_favorite("track", "1", True))
     asyncio.run(client.get_dynamic_suggestions([1], []))
     assert len(seen) == 3
     for request in seen:

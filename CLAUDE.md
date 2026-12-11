@@ -262,8 +262,8 @@ from the device: PipeWire rate-following (needs the
 - Guard results after an `await` with `self.is_attached`, never `is_mounted`:
   Textual sets `is_mounted` only after the whole mount sequence, so a fetch
   that hits a cache finishes first and the result is dropped (go-to pages lost
-  their artist header that way, only in a real Kitty terminal). Art fetchers
-  also wrap `query_one(TGPImage)` in `suppress(NoMatches)`.
+  their artist header that way, only in a real Kitty terminal). A cover is
+  fetched and shown with `widgets.art.load_cover(self, url)`, which does both.
 - A widget refilled with different content (transport/hero art, inline album
   panel, artist header, an artist's top tracks, media-key art) runs its fetch
   as `@work(exclusive=True, group="<method name>")` so a newer request cancels
@@ -422,9 +422,9 @@ library alone while a TUI runs (it would write it back).
 
 **What screens and widgets may read from the app.** Its reactives and its public
 read-only names (`history`, `up_next`, `current_track`, `queue_position`,
-`last_stream`), plus `library` (the favourites, followed artists and playlists:
+`last_stream`, `transparent`), plus `library` (the favourites, followed artists and playlists:
 `app.library.tracks` and so on) and `_client` (every screen asks it for data). Never the underscore state:
-`tests/test_ui_boundary.py` fails on `app._something` in `screens/`, `widgets/`
+`tests/test_ui_boundary.py` fails on `app._something` (or `getattr(app, "_x")`) in `screens/`, `widgets/`
 and the shared UI modules. The play contexts and `app.py` are the app's
 collaborators and are not checked. A new read a screen needs gets a public
 property in the block of that name in `app.py`.

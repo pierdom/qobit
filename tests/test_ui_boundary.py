@@ -47,6 +47,19 @@ def _private_reads(path: Path) -> list[tuple[int, str]]:
             and node.attr not in ALLOWED
         ):
             found.append((node.lineno, node.attr))
+        elif (  # getattr(app, "_x", ...): the same read, spelled to hide it
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in ("getattr", "hasattr", "setattr")
+            and len(node.args) >= 2
+            and _is_app(node.args[0])
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(name := node.args[1].value, str)
+            and name.startswith("_")
+            and not name.startswith("__")
+            and name not in ALLOWED
+        ):
+            found.append((node.lineno, name))
     return found
 
 
@@ -60,10 +73,13 @@ def test_screens_and_widgets_do_not_read_the_apps_private_state(path):
 
 def test_the_check_sees_a_private_read(tmp_path):
     """The test must be able to fail: a made-up widget that reads app._cursor."""
-    src = "class W:\n    def f(self):\n        return self.app._cursor + app._timeline\n"
+    src = (
+        "class W:\n    def f(self):\n"
+        "        return self.app._cursor + app._timeline + getattr(self.app, '_x', 0)\n"
+    )
     path = tmp_path / "probe.py"
     path.write_text(src)
-    assert [attr for _, attr in _private_reads(path)] == ["_cursor", "_timeline"]
+    assert sorted(attr for _, attr in _private_reads(path)) == ["_cursor", "_timeline", "_x"]
 
 
 # ── the shared UI layer imports nothing app- or Qobuz-specific ──────────────

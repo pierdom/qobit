@@ -2,24 +2,20 @@
 
 from __future__ import annotations
 
-import contextlib
-
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
 from textual.content import Content
-from textual.css.query import NoMatches
 from textual.events import Resize
 from textual.widget import Widget
 from textual.widgets import Label, Static
 from textual_image.widget import TGPImage
 
 from ...qobuz.models import Track
-from .._images import fetch_image
 from .._now_playing import heart_suffix
 from .._utils import qapp, strip_html
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.transport import signal_parts
 
 # Now Playing panel rows: border + padding, then the text under the cover
@@ -245,7 +241,4 @@ class NowPlayingHero(Widget):
 
     @work(exclusive=True, group="_fetch_art")  # a newer request cancels a stale one
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(TGPImage).image = img
+        await load_cover(self, url)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import events, on, work
 from textual.app import ComposeResult
@@ -23,9 +23,6 @@ from .._now_playing import (
 from .._utils import focus_later, qapp, readout, set_own_class, status_line
 from ..widgets.lists import TrackListView
 from .search import ICON_TRACK
-
-if TYPE_CHECKING:
-    pass
 
 _SORT_OPTIONS: list[tuple[str, str]] = [
     ("favorited_at", "Date Added"),

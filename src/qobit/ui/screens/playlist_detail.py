@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING
 
 from textual import events, on, work
 from textual.app import ComposeResult
@@ -13,7 +12,6 @@ from textual.widgets import Label, ListItem, ListView
 from textual_image.widget import TGPImage
 
 from ...qobuz.models import Playlist, Track
-from .._images import fetch_image
 from .._now_playing import (
     GUTTER_NUM_LONG,
     NowPlayingRowMixin,
@@ -24,13 +22,10 @@ from .._now_playing import (
 )
 from .._utils import DETAIL_HEADER_CSS, markup_escape, qapp, readout, strip_html, within
 from ..nav import QobitFooter, page_header
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
 from ..widgets.transport import TransportBar
 from .album_detail import ART_MAX, fit_detail_panel
-
-if TYPE_CHECKING:
-    pass
 
 
 class PlaylistTrackRow(NowPlayingRowMixin, ListItem):
@@ -149,7 +144,7 @@ class PlaylistScreen(NowPlayingViewMixin, Screen):
             self.query_one(".detail-tracklist").focus()
 
     def on_mount(self) -> None:
-        self.set_class(getattr(self.app, "_transparent", False), "-transparent")
+        self.set_class(qapp(self).transparent, "-transparent")
         square_width(self.query_one(".detail-art", TGPImage), ART_MAX)
         self.query_one("#playlist-panel").border_title = readout("Playlist")
         self.query_one("#playlist-panel").border_subtitle = "loading…"
@@ -228,10 +223,7 @@ class PlaylistScreen(NowPlayingViewMixin, Screen):
 
     @work
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(".detail-art", TGPImage).image = img
+        await load_cover(self, url, ".detail-art")
 
     @on(ListView.Selected, ".detail-tracklist")
     def _on_selected(self, event: ListView.Selected) -> None:

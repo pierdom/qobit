@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -19,9 +19,6 @@ from ..widgets.grid import LIBRARY_TILE_MIN_W
 from .album_detail import AlbumDetailPanel, fit_artist_header
 from .artist_detail import ArtistHeader
 from .cards import AlbumCard, AlbumGrid
-
-if TYPE_CHECKING:
-    pass
 
 _SORT_OPTIONS: list[tuple[str, str]] = [
     ("favorited_at", "Date Added"),

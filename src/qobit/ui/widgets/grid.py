@@ -5,15 +5,12 @@ for the cards in view. Pure Textual: the cards themselves live with their models
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual.timer import Timer
 from textual.widget import AwaitMount, Widget
 
 from .._utils import WidgetBase, qapp
-
-if TYPE_CHECKING:
-    pass
 
 # Image height, in rows, shared by the library grids — Albums, Artists and
 # Playlists tabs — so all three tile sizes match. Every card's text column is

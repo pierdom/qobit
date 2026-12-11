@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING
 
 from textual import events, on, work
 from textual.app import ComposeResult
@@ -16,7 +15,6 @@ from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
 from ...qobuz.models import Album, Artist, Track
-from .._images import fetch_image
 from .._now_playing import (
     GUTTER_NUM,
     NowPlayingRowMixin,
@@ -26,13 +24,9 @@ from .._now_playing import (
 )
 from .._utils import DETAIL_HEADER_CSS, markup_escape, qapp, readout, strip_html, within
 from ..nav import QobitFooter, page_header
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
 from ..widgets.transport import TransportBar
-
-if TYPE_CHECKING:
-    pass
-
 
 # A detail panel's vertical budget (fit_detail_panel: the album panel and the
 # playlist page). The tracklist keeps half the panel, at least
@@ -270,10 +264,7 @@ class AlbumDetailPanel(NowPlayingViewMixin, Widget):
 
     @work(exclusive=True, group="_fetch_art")  # a newer request cancels a stale one
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(TGPImage).image = img
+        await load_cover(self, url)
 
     @work(exclusive=True, group="_fetch_full_album")  # a newer request cancels a stale one
     async def _fetch_full_album(self, album: Album) -> None:
@@ -396,7 +387,7 @@ class AlbumScreen(Screen):
     def on_mount(self) -> None:
         from .artist_detail import ArtistHeader
 
-        self.set_class(getattr(self.app, "_transparent", False), "-transparent")
+        self.set_class(qapp(self).transparent, "-transparent")
         panel = self.query_one("#album-panel", AlbumDetailPanel)
         panel.load(self._album)
         header = self.query_one(ArtistHeader)
