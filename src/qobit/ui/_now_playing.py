@@ -178,7 +178,7 @@ class NowPlayingViewMixin(WidgetBase):
 
     def _on_now_playing(self, track: Any) -> None:
         now_id: str | None = getattr(track, "id", None)
-        paused: bool = getattr(qapp(self), "is_paused", False)
+        paused = qapp(self).is_paused
 
         # O(1): clear the previously-playing row via stored reference.
         prev = self._np_playing_row
@@ -348,7 +348,7 @@ class NowPlayingViewMixin(WidgetBase):
         now_id: str | None = getattr(app.now_playing, "id", None)
         if now_id is None:
             return
-        is_paused: bool = getattr(app, "is_paused", False)
+        is_paused = app.is_paused
         for row in rows:
             if row.track.id == now_id:
                 row.set_playing(True, paused=is_paused)

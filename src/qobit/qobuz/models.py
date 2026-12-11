@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from ..formatting import quality_text
+from ..formatting import clock, quality_text
 
 
 class NoStreamError(Exception):
@@ -126,8 +126,7 @@ class Track:
 
     @property
     def duration_str(self) -> str:
-        m, s = divmod(self.duration, 60)
-        return f"{m}:{s:02d}"
+        return clock(self.duration)
 
 
 @dataclass
@@ -156,11 +155,7 @@ class Album:
     @property
     def total_duration_str(self) -> str:
         secs = sum(t.duration for t in self.tracks)
-        if not secs:
-            return ""
-        h, r = divmod(secs, 3600)
-        m, s = divmod(r, 60)
-        return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+        return clock(secs) if secs else ""
 
     @property
     def quality_badge(self) -> str:
@@ -276,11 +271,7 @@ class Playlist:
 
     @property
     def duration_str(self) -> str:
-        if not self.duration:
-            return ""
-        h, r = divmod(self.duration, 3600)
-        m, s = divmod(r, 60)
-        return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+        return clock(self.duration) if self.duration else ""
 
     @property
     def date_str(self) -> str:

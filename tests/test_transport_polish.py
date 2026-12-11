@@ -112,15 +112,15 @@ def test_bar_tip_is_tinted_like_the_shade():
 @pytest.mark.parametrize(
     "extra",
     [
-        {"background": "#000000", "_transparent": True},  # terminal's colour: unknown
+        {"background": "#000000", "transparent": True},  # terminal's colour: unknown
         {"background": "ansi_default"},  # ANSI theme: no blending
         {},  # no background known at all
     ],
 )
 def test_bar_tip_untinted_where_the_background_is_unknown(extra):
-    transparent = extra.pop("_transparent", False)
+    transparent = extra.pop("transparent", False)
     app = _app_with(_BAR_VARS | extra)
-    app._transparent = transparent
+    app.transparent = transparent
     style = str(_tip_style(_progress_bar(app, 10, 45.0, 100.0)))
     assert " on " not in style
 

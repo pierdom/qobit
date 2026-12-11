@@ -234,13 +234,6 @@ class QobuzClient:
         self._raise_for_status(r)
         return _json(r)
 
-    async def _post(self, endpoint: str, **data: Any) -> dict:
-        d = self._base_params()
-        d.update(data)
-        r = await self._send("POST", API_BASE + endpoint, data=d, headers=self._auth_headers())
-        self._raise_for_status(r)
-        return _json(r)
-
     @staticmethod
     def _raise_for_status(r: httpx.Response) -> None:
         if r.is_error:

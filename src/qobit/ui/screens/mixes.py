@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 from datetime import date
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -28,9 +28,6 @@ from .._now_playing import (
 )
 from .._utils import focus_later, qapp, readout, status_line
 from ..widgets.lists import TrackListView
-
-if TYPE_CHECKING:
-    pass
 
 MixKind = Literal["daily", "weekly"]
 

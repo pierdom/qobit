@@ -214,3 +214,52 @@ def test_a_card_keeps_its_cover_at_card_size(monkeypatch):
 
     asyncio.run(run())
     assert _images._IMAGE_CACHE_MAX <= 64
+
+
+# ── load_cover: every widget's cover goes through it ─────────────────────────
+
+
+class _Owner:
+    def __init__(self, attached=True):
+        self.is_attached = attached
+        self.shown = []
+        owner = self
+
+        class _Art:
+            async def show(self, image):
+                owner.shown.append(image)
+
+        self._art = _Art()
+        self.asked = []
+
+    def query_one(self, selector, expect_type):
+        self.asked.append((selector, expect_type))
+        return self._art
+
+
+def test_load_cover_shows_the_fetched_image_in_the_owners_art(monkeypatch):
+    async def fetch(url):
+        return f"img:{url}"
+
+    monkeypatch.setattr(art_module, "fetch_image", fetch)
+    owner = _Owner()
+    asyncio.run(art_module.load_cover(owner, "u", ".detail-art"))
+    assert owner.shown == ["img:u"] and owner.asked == [(".detail-art", Art)]
+
+
+def test_load_cover_does_nothing_without_an_image_or_once_the_owner_left(monkeypatch):
+    async def nothing(url):
+        return None
+
+    async def fetch(url):
+        return "img"
+
+    monkeypatch.setattr(art_module, "fetch_image", nothing)
+    owner = _Owner()
+    asyncio.run(art_module.load_cover(owner, "u"))
+    assert owner.shown == []
+
+    monkeypatch.setattr(art_module, "fetch_image", fetch)
+    gone = _Owner(attached=False)
+    asyncio.run(art_module.load_cover(gone, "u"))
+    assert gone.shown == [] and gone.asked == []

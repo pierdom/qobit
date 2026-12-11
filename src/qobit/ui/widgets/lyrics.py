@@ -11,8 +11,6 @@ the rows that fit.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from rich.cells import cell_len, chop_cells
 from rich.text import Text
 from textual.binding import Binding
@@ -20,9 +18,6 @@ from textual.widget import Widget
 
 from .._utils import qapp, readout
 from ..themes import ACCENT_TEXT, MUTED, theme_color
-
-if TYPE_CHECKING:
-    pass
 
 # What is said when there are no lines to show, by the app's lyrics_status.
 _MESSAGES = {

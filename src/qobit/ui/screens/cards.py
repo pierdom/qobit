@@ -4,7 +4,7 @@ artist page's releases, and the Similar artists. Navigation is `widgets/grid.py`
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import events, work
 from textual.app import ComposeResult
@@ -19,17 +19,13 @@ from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
 from ...qobuz.models import Album, Artist
-from .._images import fetch_image
 from .._now_playing import (
     heart_suffix,
     plain_if_highlighted,
 )
 from .._utils import markup_escape, qapp
-from ..widgets.art import Art, square_width
+from ..widgets.art import Art, load_cover, square_width
 from ..widgets.grid import GRID_CARD_IMG_H, GridNav
-
-if TYPE_CHECKING:
-    pass
 
 _CARD_IMG_H = 4  # album tiles inside an artist page (title + year only)
 _TILE_MIN_W = 22
@@ -187,10 +183,7 @@ class AlbumCard(Widget):
 
     @work
     async def _fetch_art(self, url: str) -> None:
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                await self.query_one(Art).show(img)
+        await load_cover(self, url)
 
     def on_click(self) -> None:
         self.post_message(AlbumCard.Selected(self._album))
@@ -361,10 +354,7 @@ class ArtistCard(Widget):
             url = self._artist.image_url = full.image_url
             if url is None:
                 return
-        img = await fetch_image(url)
-        if img is not None and self.is_attached:
-            with contextlib.suppress(NoMatches):
-                await self.query_one(Art).show(img)
+        await load_cover(self, url)
 
     def on_click(self) -> None:
         self.post_message(ArtistCard.Selected(self._artist))

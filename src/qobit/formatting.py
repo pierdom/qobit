@@ -1,6 +1,13 @@
 """Text formatting shared by the Qobuz models and the UI."""
 
 
+def clock(secs: float) -> str:
+    """A length or a position: ``m:ss``, ``h:mm:ss`` from an hour."""
+    h, rest = divmod(int(max(0.0, secs)), 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
 def khz_str(khz: float) -> str:
     """Format a kHz value, dropping the decimal when it's a whole number
     (``192`` -> ``"192"``, ``44.1`` -> ``"44.1"``). Callers must pass a value

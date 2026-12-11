@@ -42,5 +42,5 @@ class LyricsScreen(Screen):
         yield QobitFooter()
 
     def on_mount(self) -> None:
-        self.set_class(getattr(self.app, "_transparent", False), "-transparent")
+        self.set_class(qapp(self).transparent, "-transparent")
         self.query_one(LyricsView).focus()

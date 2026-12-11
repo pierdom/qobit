@@ -11,6 +11,7 @@ queries and CSS (``query_one(TGPImage)``, ``Card TGPImage``).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import IO
 
 from PIL import Image as PILImage
@@ -20,12 +21,14 @@ from rich.measure import Measurement
 from rich.segment import Segment
 from textual.app import RenderResult
 from textual.content import Content
+from textual.css.query import NoMatches
+from textual.widget import Widget
 from textual_image._terminal import get_cell_size
 from textual_image.renderable.halfcell import Image as HalfcellRenderable
 from textual_image.renderable.tgp import Image as TGPRenderable
 from textual_image.widget import TGPImage
 
-from .._images import image_mode
+from .._images import fetch_image, image_mode
 
 
 def initials(text: str) -> str:
@@ -198,3 +201,12 @@ class Art(TGPImage, Renderable=TGPRenderable):
         if self._renderable is not None:
             self._renderable.cleanup()
             self._renderable = None
+
+
+async def load_cover(owner: Widget, url: str, selector: str = "Art") -> None:
+    """Fetch ``url`` and show it in ``owner``'s ``Art``. Nothing happens if the
+    fetch fails (or images are off) or ``owner`` has gone meanwhile."""
+    image = await fetch_image(url)
+    if image is not None and owner.is_attached:
+        with contextlib.suppress(NoMatches):
+            await owner.query_one(selector, Art).show(image)

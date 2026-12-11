@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -22,9 +22,6 @@ from .artist_detail import (
     ArtistTracks,
 )
 from .cards import AlbumCard, AlbumGrid, ArtistCard, ArtistGrid
-
-if TYPE_CHECKING:
-    pass
 
 _SORT_OPTIONS: list[tuple[str, str]] = [
     ("favorited_at", "Date Added"),
