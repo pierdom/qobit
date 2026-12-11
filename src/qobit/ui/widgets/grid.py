@@ -1,16 +1,23 @@
-"""The shared navigation of the grids of cards (Albums, Artists, Playlists tabs and
-the artist page): Page/Home/End keys, lazy mounting of the cards, art loaded only
-for the cards in view. Pure Textual: the cards themselves live with their models."""
+"""The grids of cards (Albums, Artists, Playlists tabs, the artist page, Similar
+artists): ``GridCard``, a tile with its cover, and ``CardGrid``, which lays the
+tiles out by width and moves a cursor over them (arrows, Page/Home/End), mounts
+them lazily and fetches covers only for the tiles in view. Pure Textual: the
+cards themselves live with their models (``screens/cards.py``)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
+from textual import work
+from textual.binding import Binding
+from textual.containers import ScrollableContainer
+from textual.message import Message
 from textual.timer import Timer
 from textual.widget import AwaitMount, Widget
 
-from .._utils import WidgetBase, qapp
+from .._utils import qapp
+from .art import Art, load_cover, square_width
 
 # Image height, in rows, shared by the library grids — Albums, Artists and
 # Playlists tabs — so all three tile sizes match. Every card's text column is
@@ -21,47 +28,167 @@ GRID_CARD_IMG_H = 5
 # beside the art: 3 columns at 120 terminal columns, 5 at 180 (at 40, tiles
 # were mostly empty space: 2 and 4).
 LIBRARY_TILE_MIN_W = 32
+# The artist page's smaller album tiles and the Similar artists.
+_TILE_MIN_W = 22
 
 
 def select_card(card: Widget, selected: bool) -> None:
     """Mark a grid card (un)selected; cards with span colours (a heart, HI-RES)
     redraw them plain while selected, in the selection's text colour."""
     card.set_class(selected, "-selected")
-    if hasattr(card, "refresh_selected"):
+    if isinstance(card, GridCard):
         card.refresh_selected()
 
 
-_GRID_PAGE = 60  # cards per lazy mount (see GridNav.set_cards)
+class GridCard(Widget):
+    """A tile: its cover on the left (an ``Art`` of ``rows`` rows, which the
+    subclass composes), text beside it in ``.card-info``. A subclass names its
+    model's ``item_id``, its ``cover_url`` and the ``selected`` message posted
+    on click or Enter. The selected look is ``.grid-card.-selected`` in
+    app_css.py."""
+
+    DEFAULT_CSS = """
+    GridCard {
+        layout: horizontal;
+        height: 5;  /* GRID_CARD_IMG_H */
+        padding: 0;
+    }
+    GridCard TGPImage {
+        width: 8;
+        height: 5;  /* GRID_CARD_IMG_H */
+        margin-right: 1;
+    }
+    GridCard .card-info {
+        width: 1fr;
+        height: 1fr;
+        layout: vertical;
+    }
+    """
+
+    def __init__(self, *, rows: int = GRID_CARD_IMG_H, classes: str = "") -> None:
+        super().__init__(classes=f"grid-card {classes}".strip())
+        self._rows = rows
+        self._art_requested = False
+
+    @property
+    def item_id(self) -> str:
+        raise NotImplementedError
+
+    def selected(self) -> Message:
+        raise NotImplementedError
+
+    async def cover_url(self) -> str | None:
+        raise NotImplementedError
+
+    @property
+    def highlighted(self) -> bool:
+        """Selected in its grid (for plain_if_highlighted)."""
+        return self.has_class("-selected")
+
+    def refresh_selected(self) -> None:
+        """Redraw text that has span colours in the selection's colours."""
+
+    def on_mount(self) -> None:
+        square_width(self.query_one(Art), self._rows)
+
+    def maybe_fetch_art(self) -> None:
+        """The grid shows this card (or nearly): fetch its cover, once. Not on
+        mount: a 200-card grid would fetch 200 covers never scrolled to."""
+        if not self._art_requested:
+            self._art_requested = True
+            self._fetch_art()
+
+    @work
+    async def _fetch_art(self) -> None:
+        if url := await self.cover_url():
+            await load_cover(self, url)
+
+    def on_click(self) -> None:
+        self.post_message(self.selected())
 
 
-class GridNav(WidgetBase):
-    """Shared Page/Home/End navigation, plus viewport-lazy art loading, for the
-    card grids.
+_GRID_PAGE = 60  # cards per lazy mount (see CardGrid.set_cards)
 
-    Navigation moves the cursor by a page (visible rows × columns) and
-    top-aligns the scroll so the selection follows the visible page, mirroring
-    PagedListView. Relies on the host grid providing ``_visible_cards()``,
-    ``_move_cursor()``, ``_cols`` and ``_cursor`` — AlbumGrid, ArtistGrid and
-    PlaylistGrid all do.
 
-    Art loading: ``sync_visible_art()`` fetches art only for cards within the
-    viewport plus one page of margin above/below, instead of every mounted
-    card fetching eagerly on its own ``on_mount``. Cards must implement
-    ``maybe_fetch_art()`` (idempotent — safe to call repeatedly). Call
-    ``sync_visible_art()`` after mounting/filtering cards; it also self-wires
-    to scroll and resize so it keeps up as the user scrolls or the layout
-    changes. Once fetched, a card's art is never released — consistent with
-    the hide-don't-remove filtering elsewhere, so Kitty images are never
-    re-transmitted."""
+class CardGrid(ScrollableContainer):
+    """A scrollable grid of ``GridCard``s; as many columns as ``tile_min_width``
+    allows.
+
+    Navigation moves the cursor by a card, a row or a page (visible rows ×
+    columns) and top-aligns the scroll on a page move, like PagedListView.
+
+    Art loading: ``sync_visible_art()`` fetches covers only for cards within
+    the viewport plus one page of margin above and below. Call it after
+    mounting or filtering cards; it also follows scroll and resize. A fetched
+    cover is never released, and filtering hides cards instead of removing
+    them, so Kitty images are never re-sent."""
+
+    BINDINGS = [
+        Binding("up", "move('up')", show=False),
+        Binding("down", "move('down')", show=False),
+        Binding("left", "move('left')", show=False),
+        Binding("right", "move('right')", show=False),
+        Binding("pageup", "page('up')", show=False),
+        Binding("pagedown", "page('down')", show=False),
+        Binding("home", "jump_first", show=False),
+        Binding("end", "jump_last", show=False),
+        Binding("enter", "open_selected", "Open", show=False),
+    ]
+
+    DEFAULT_CSS = """
+    CardGrid {
+        layout: grid;
+        grid-size: 3;
+        grid-rows: 5;
+        grid-gutter: 1 2;
+    }
+    """
 
     _art_sync_timer: Timer | None = None
     _backlog: list[Any] | None = None
-    # Provided by the grid that mixes this in (AlbumGrid, ArtistGrid, PlaylistGrid).
     _cols: int = 3
     _cursor: int = -1
 
-    def _visible_cards(self) -> list[Any]:
-        raise NotImplementedError
+    def __init__(self, *args: Any, tile_min_width: int = _TILE_MIN_W, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._tile_min_width = tile_min_width
+
+    def on_focus(self) -> None:
+        if self._cursor == -1:
+            self._move_cursor(0)
+
+    def on_resize(self) -> None:
+        self._cols = max(1, self.content_size.width // self._tile_min_width)
+        self.styles.grid_size_columns = self._cols
+        self._schedule_sync_art()
+
+    def _visible_cards(self) -> list[GridCard]:
+        # The cards are the grid's children: a query walked every widget
+        # inside every card, twice per cursor move.
+        return [c for c in self.children if isinstance(c, GridCard) and c.display]
+
+    def filter_cards(self, visible_ids: set[str] | None) -> bool:
+        """Show only the cards whose ``item_id`` is in ``visible_ids`` (None:
+        all), hiding the rest instead of removing them. Whether any shows."""
+        # Cards not mounted yet may match: mount them all while filtering (a
+        # card listed twice below is harmless).
+        cards = [*(c for c in self.children if isinstance(c, GridCard)), *(self._backlog or [])]
+        if visible_ids is not None:
+            self._mount_more(everything=True)
+        any_visible = False
+        for card in cards:
+            shown = visible_ids is None or card.item_id in visible_ids
+            if bool(card.display) != shown:
+                card.display = shown
+            any_visible = any_visible or shown
+        self.scroll_home(animate=False)
+        self.select_first()
+        self.sync_visible_art()
+        return any_visible
+
+    def action_open_selected(self) -> None:
+        if isinstance(card := self.selected_card(), GridCard):
+            self.post_message(card.selected())
 
     def watch_has_focus(self, _has_focus: bool) -> None:
         """Restyle the grid alone on focus (its border): no card's look
