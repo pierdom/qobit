@@ -8,13 +8,12 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
-from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Label, ListItem, ListView
 from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
-from ...qobuz.models import Album, Artist, Track
+from ...qobuz.models import Album, Track
 from .._now_playing import (
     GUTTER_NUM,
     NowPlayingRowMixin,
@@ -23,10 +22,8 @@ from .._now_playing import (
     playing_content,
 )
 from .._utils import DETAIL_HEADER_CSS, markup_escape, qapp, readout, strip_html, within
-from ..nav import QobitFooter, page_header
 from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
-from ..widgets.transport import TransportBar
 
 # A detail panel's vertical budget (fit_detail_panel: the album panel and the
 # playlist page). The tracklist keeps half the panel, at least
@@ -345,83 +342,3 @@ class AlbumDetailPanel(NowPlayingViewMixin, Widget):
             queue = [r.track for r in rows[idx + 1 :]]
             self.post_message(AlbumDetailPanel.TrackSelected(event.item.track, queue))
             self.call_after_refresh(event.list_view.focus)
-
-
-class AlbumScreen(Screen):
-    """Full-screen album detail pushed from the Search page.
-
-    Wraps AlbumDetailPanel so Search → Album looks identical to the inline
-    album view opened from the Albums and Artists tabs: big art, rich metadata
-    header, formatted tracklist with favourites. Escape (the app's ``back``)
-    closes it."""
-
-    DEFAULT_CSS = """
-    AlbumScreen { layout: vertical; }
-    /* Bottom margin only: the app's horizontal inset is the Screen's padding
-       (see app_css.py). A left/right margin here put the panel one column
-       inside the header and transport bar above and below it. */
-    AlbumScreen AlbumDetailPanel { height: 1fr; margin: 0 0 1 0; }
-    """
-
-    def __init__(self, album: Album) -> None:
-        super().__init__()
-        self._album = album
-
-    def nav_levels(self) -> list[str]:
-        return [self._album.title]
-
-    def nav_to(self, depth: int) -> None:
-        pass  # one level
-
-    def compose(self) -> ComposeResult:
-        # Lazy import avoids a circular dependency: artist_detail imports
-        # AlbumDetailPanel from this module at the top level.
-        from .artist_detail import ArtistHeader
-
-        yield from page_header(qapp(self))
-        yield ArtistHeader()
-        yield AlbumDetailPanel(id="album-panel")
-        yield TransportBar()
-        yield QobitFooter()
-
-    def on_mount(self) -> None:
-        from .artist_detail import ArtistHeader
-
-        self.set_class(qapp(self).transparent, "-transparent")
-        panel = self.query_one("#album-panel", AlbumDetailPanel)
-        panel.load(self._album)
-        header = self.query_one(ArtistHeader)
-        header.show_loading(self._album.artist or "Artist")
-        # An album built from a track ("Go to album", `g`) has no artist id
-        # (Track doesn't carry one), so the header would stay empty. Resolve it
-        # from the full album; the client caches it for the panel's own fetch.
-        self._load_artist_info(self._album.artist_id)
-        self.call_after_refresh(panel.focus_tracklist)
-
-    def on_album_detail_panel_resized(self, _: AlbumDetailPanel.Resized) -> None:
-        from .artist_detail import ArtistHeader
-
-        fit_artist_header(self.query_one(ArtistHeader), self.query_one(AlbumDetailPanel))
-
-    @work
-    async def _load_artist_info(self, artist_id: str | None) -> None:
-        from .artist_detail import ArtistHeader
-
-        app = qapp(self)
-        try:
-            if not artist_id:
-                full = Album.from_api(await app._client.get_album(self._album.id))
-                artist_id = full.artist_id
-            if not artist_id:
-                return
-            artist = Artist.from_api(await app._client.get_artist_detail(artist_id))
-        except QobuzError:
-            return
-        if self.is_attached:
-            with contextlib.suppress(NoMatches):
-                self.query_one(ArtistHeader).populate(artist)
-
-    @on(AlbumDetailPanel.TrackSelected)
-    def _on_track_selected(self, event: AlbumDetailPanel.TrackSelected) -> None:
-        app = qapp(self)
-        app.play_track(event.track, queue=event.queue)

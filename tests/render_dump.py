@@ -8,9 +8,12 @@ refactor that must not change the look can be checked by a diff.
     CSSDUMP_OUT=/tmp/after uv run pytest tests/render_dump.py -q
     diff -rq /tmp/before /tmp/after
 
-28 files: Playback, Tracks, the Albums, Artists and Playlists grids, the Mixes
-tab and an artist page (releases, top tracks, similar), in cyberdeck, ayu-light
-and two transparent variants. Animations are off
+48 files: Playback, Tracks, the Albums, Artists and Playlists grids, the Mixes
+tab, an artist page (releases, top tracks, similar), an album opened in the
+Albums tab, an artist opened in the Artists tab and an album opened from it,
+an album page, and an album opened from an artist page; in cyberdeck,
+ayu-light and two transparent variants. Scenes are driven by keys and public
+constructors, so the same scene runs before and after a refactor. Animations are off
 (the wordmark and the meter move); two runs of the same code are identical.
 A scene not covered here (a new screen) belongs in this file before the refactor.
 """
@@ -99,12 +102,48 @@ def _stub(app) -> None:
     async def top_tracks(*_a, **_k):
         return [{**FAVS[i], "performer": {"name": "Miles Davis", "id": "r1"}} for i in range(3)]
 
+    async def album(album_id, *_a, **_k):  # the album asked for, not another
+        return {**album_pages.ALBUM, "id": album_id}
+
+    app._client.get_album = album
     app._client.get_all_favorite_artists = artists
     app._client.get_all_user_playlists = playlists
     app._client.get_artist_detail = artist_page
     app._client.get_artist_top_tracks = top_tracks
     app._poll_player = lambda: None  # no mpv: the play state is set by hand
     app.gapless_queue.maybe_prefetch = lambda: None
+
+
+async def _grid_ready(app, pilot, kind=None) -> None:
+    """A grid (of ``kind``, if given) has the focus and a card under its cursor:
+    Enter opens that card. Focused by hand where the page doesn't focus it."""
+    from qobit.ui.widgets.grid import CardGrid
+
+    kind = kind or CardGrid
+
+    def ready() -> bool:
+        focused = app.focused
+        if not isinstance(focused, kind):
+            grids = [g for g in app.screen.query(kind) if g.region.height and g.children]
+            if grids:
+                grids[0].focus()
+            return False
+        return focused.selected_card() is not None
+
+    await wait_until(pilot, ready, timeout=15)
+
+
+async def _album_listed(app, pilot) -> None:
+    """An album's panel is showing, its tracks listed."""
+    from qobit.ui.screens.album_detail import AlbumDetailPanel
+
+    tracks = len(album_pages.ALBUM["tracks"]["items"])
+
+    def listed() -> bool:
+        panels = [p for p in app.screen.query(AlbumDetailPanel) if p.region.height]
+        return bool(panels) and len(panels[0].query_one(".detail-tracklist").children) == tracks
+
+    await wait_until(pilot, listed, timeout=15)
 
 
 async def _scene(app, pilot, name: str) -> None:
@@ -138,11 +177,42 @@ async def _scene(app, pilot, name: str) -> None:
         app.action_switch_tab("playlists")
         await wait_until(pilot, lambda: len(list(app.screen.query(".grid-card"))) >= 6, timeout=15)
     elif name == "artist-page":
-        from qobit.ui.screens.artist_detail import ArtistScreen
         from qobit.ui.screens.cards import AlbumCard
+        from qobit.ui.screens.pages import ArtistScreen
 
         await app.push_screen(ArtistScreen("r1"))
         await wait_until(pilot, lambda: len(app.screen.query(AlbumCard)) == 6, timeout=15)
+    elif name == "albums-open":
+        app.action_switch_tab("albums")
+        await _grid_ready(app, pilot)
+        await pilot.press("enter")
+        await _album_listed(app, pilot)
+    elif name in ("artists-open", "artists-album"):
+        from qobit.ui.screens.cards import AlbumCard, AlbumGrid
+
+        app.action_switch_tab("artists")
+        await _grid_ready(app, pilot)
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: len(app.screen.query(AlbumCard)) == 6, timeout=15)
+        if name == "artists-album":
+            await _grid_ready(app, pilot, AlbumGrid)
+            await pilot.press("enter")
+            await _album_listed(app, pilot)
+    elif name == "album-page":
+        from qobit.qobuz.models import Album
+        from qobit.ui.screens.pages import AlbumScreen
+
+        await app.push_screen(AlbumScreen(Album.from_api(album_pages.ALBUM)))
+        await _album_listed(app, pilot)
+    elif name == "artist-page-album":
+        from qobit.ui.screens.cards import AlbumCard, AlbumGrid
+        from qobit.ui.screens.pages import ArtistScreen
+
+        await app.push_screen(ArtistScreen("r1"))
+        await wait_until(pilot, lambda: len(app.screen.query(AlbumCard)) == 6, timeout=15)
+        await _grid_ready(app, pilot, AlbumGrid)
+        await pilot.press("enter")
+        await _album_listed(app, pilot)
     elif name == "mixes":
         app.action_switch_tab("mixes")
         await wait_until(pilot, lambda: app.base_tab() == "mixes", timeout=10)
@@ -152,7 +222,21 @@ async def _scene(app, pilot, name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "scene", ["playback", "tracks", "albums", "mixes", "artists", "playlists", "artist-page"]
+    "scene",
+    [
+        "playback",
+        "tracks",
+        "albums",
+        "mixes",
+        "artists",
+        "playlists",
+        "artist-page",
+        "albums-open",
+        "artists-open",
+        "artists-album",
+        "album-page",
+        "artist-page-album",
+    ],
 )
 @pytest.mark.parametrize(
     "variant", ["cyberdeck", "ayu-light", "transparent", "ayu-mirage-transparent"]

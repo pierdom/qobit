@@ -6,16 +6,14 @@ from typing import Any
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import VerticalScroll
 from textual.content import Content
-from textual.css.query import NoMatches
-from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import ContentSwitcher, Label, ListItem, ListView
+from textual.widgets import Label, ListItem, ListView
 from textual_image.widget import TGPImage
 
 from ...qobuz.client import QobuzError
-from ...qobuz.models import Album, Artist, Track
+from ...qobuz.models import Artist, Track
 from .._now_playing import (
     GUTTER_ICON,
     GUTTER_NUM,
@@ -26,13 +24,10 @@ from .._now_playing import (
     playing_content,
 )
 from .._utils import markup_escape, qapp, readout, strip_html
-from ..nav import QobitFooter, page_header
 from ..themes import HEART, theme_color
 from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
-from ..widgets.transport import TransportBar
-from .album_detail import AlbumDetailPanel
-from .cards import AlbumCard, AlbumGrid, ArtistCard, ArtistGrid
+from .cards import AlbumGrid, ArtistCard, ArtistGrid
 from .search import ICON_TRACK
 
 
@@ -601,136 +596,3 @@ class ArtistHeader(Widget):
     @work(exclusive=True, group="_fetch_image")  # a newer request cancels a stale one
     async def _fetch_image(self, url: str) -> None:
         await load_cover(self, url)
-
-
-class ArtistScreen(Screen):
-    """An artist page pushed over the current one (Search, `g`, `i`,
-    Similar). Two levels: the artist, and an album opened from it."""
-
-    DEFAULT_CSS = """
-    ArtistScreen { layout: vertical; }
-
-    ArtistScreen #main-content {
-        height: 1fr;
-        margin: 0;
-        padding: 0;
-    }
-
-    ArtistScreen #artist-view {
-        height: 1fr;
-        layout: vertical;
-        margin: 0;
-        padding: 0;
-    }
-
-    ArtistScreen #albums {
-        height: 1fr;
-        margin: 0;
-        border: round $accent 40%;
-        border-title-color: $qobit-muted;
-        border-subtitle-color: $qobit-muted;
-        border-title-style: bold;
-    }
-
-    ArtistScreen #albums:focus {
-        border: round $accent;
-        border-title-color: $qobit-accent-text;
-        border-subtitle-color: $qobit-accent-text;
-    }
-
-    ArtistScreen #album-view {
-        height: 1fr;
-        layout: vertical;
-        margin: 0;
-        padding: 0;
-    }
-
-    ArtistScreen TransportBar {
-        margin: 0 0 1 0;
-    }
-    """
-
-    def __init__(self, artist_id: str) -> None:
-        super().__init__()
-        self._artist_id = artist_id
-        self._album_view_active = False
-
-    def compose(self) -> ComposeResult:
-        yield from page_header(qapp(self))
-        yield ArtistHeader(similar=True)
-        with ContentSwitcher(initial="artist-view", id="main-content"):
-            with Vertical(id="artist-view"):
-                yield ArtistTracks()
-                yield ArtistReleases("albums")
-            with Vertical(id="album-view"):
-                yield AlbumDetailPanel(id="album-panel")
-        yield TransportBar()
-        yield QobitFooter()
-
-    def on_mount(self) -> None:
-        self.set_class(qapp(self).transparent, "-transparent")
-        self.query_one(ArtistHeader).show_loading()
-        self.run_worker(self.query_one(ArtistReleases).set_artist(self._artist_id))
-        self._load_detail()
-        self.query_one(ArtistTracks).load(self._artist_id)
-
-    @property
-    def page_artist(self) -> Artist | None:
-        """The artist this page is about: what the ``i`` menu's follow acts on."""
-        return self.query_one(ArtistHeader).artist
-
-    def nav_levels(self) -> list[str]:
-        artist = self.page_artist
-        levels = [artist.name if artist else "Artist"]
-        if self._album_view_active:
-            album = self.query_one("#album-panel", AlbumDetailPanel).album
-            levels.append(album.title if album else "Album")
-        return levels
-
-    def nav_to(self, depth: int) -> None:
-        if depth == 0 and self._album_view_active:
-            self._show_artist_view()
-
-    def _open_album(self, album: Album) -> None:
-        panel = self.query_one("#album-panel", AlbumDetailPanel)
-        panel.load(album)
-        self.query_one("#main-content", ContentSwitcher).current = "album-view"
-        self._album_view_active = True
-        # After the switch is laid out: focused at once, the call could be
-        # ignored (not displayed yet) with the grid hidden, leaving nothing
-        # focused on a busy machine.
-        self.call_after_refresh(panel.focus_tracklist)
-        qapp(self).nav_changed()
-
-    def _show_artist_view(self) -> None:
-        self.query_one("#main-content", ContentSwitcher).current = "artist-view"
-        self._album_view_active = False
-        self.query_one("#albums", AlbumGrid).focus()
-        qapp(self).nav_changed()
-
-    @work
-    async def _load_detail(self) -> None:
-        app = qapp(self)
-        try:
-            artist = Artist.from_api(await app._client.get_artist_detail(self._artist_id))
-        except Exception:
-            return
-        if not self.is_attached:
-            return
-        try:
-            self.query_one(ArtistHeader).populate(artist)
-            app.nav_changed()  # the trail can name the artist now
-            if artist.albums:
-                grid = self.query_one("#albums", AlbumGrid)
-                await grid.set_cards([AlbumCard(album) for album in artist.albums])
-        except NoMatches:
-            pass
-
-    @on(AlbumCard.Selected)
-    def _on_album_selected(self, event: AlbumCard.Selected) -> None:
-        self._open_album(event.album)
-
-    @on(AlbumDetailPanel.TrackSelected)
-    def _on_album_track_selected(self, event: AlbumDetailPanel.TrackSelected) -> None:
-        app = qapp(self)
-        app.play_track(event.track, queue=event.queue)

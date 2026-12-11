@@ -203,7 +203,7 @@ class MenuController:
         self._flash(f"{verb} favourites: {track.display_title}")
 
     async def _open_album(self, track: Track) -> None:
-        from .screens.album_detail import AlbumScreen
+        from .screens.pages import AlbumScreen
 
         album_id, title = track.album_id, track.album
         if not album_id:

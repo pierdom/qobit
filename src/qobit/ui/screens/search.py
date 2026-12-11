@@ -244,8 +244,7 @@ class SearchView(NowPlayingViewMixin, Widget):
 
     @on(ListView.Selected)
     def _on_selected(self, event: ListView.Selected) -> None:
-        from .album_detail import AlbumScreen
-        from .artist_detail import ArtistScreen
+        from .pages import AlbumScreen, ArtistScreen
         from .playlist_detail import PlaylistScreen
 
         app = qapp(self)

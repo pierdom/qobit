@@ -94,12 +94,14 @@ src/qobit/
         playlists.py     user playlists grid
         mixes.py         DailyQ/WeeklyQ cards (d/w or Tab/←→/Enter) + tracks
         search.py        SearchView + TrackItem/AlbumItem/ArtistItem/PlaylistItem
-        album_detail.py  AlbumDetailPanel (shared) + AlbumScreen
+        album_detail.py  AlbumDetailPanel (an album's art, details, tracklist)
         cards.py         AlbumCard, ArtistCard, PlaylistCard and their grids (the
                          library tabs, the artist page, Similar artists)
         artist_detail.py ArtistHeader, ArtistTracks (Top Tracks + the
-                         user's favourites by the artist), ArtistReleases,
-                         ArtistScreen
+                         user's favourites by the artist), ArtistReleases
+        pages.py         AlbumPage, ArtistPage (shown inline by the Albums and
+                         Artists tabs) and AlbumScreen, ArtistScreen (the same
+                         pages pushed: Search, `g`, `i`, Similar)
         playlist_detail.py PlaylistScreen
         lyrics.py        LyricsScreen: the lyrics page (`L`)
         context_menu.py  ContextMenu (`i`), GoToMenu (`g`)
@@ -293,11 +295,11 @@ half the panel and at least `MIN_TRACK_ROWS`, the art gets the rest
 `.detail-header`; the album's tracklist goes two columns when wide,
 `-two-col` on it). The classes sit on the parts because scoped
 `DEFAULT_CSS` can't match a class on the host widget itself. The album panel posts
-`Resized`; each host with an `ArtistHeader` above it (AlbumScreen, Albums,
-Artists while an album is open) calls `fit_artist_header`, which decides
-from the panel's height *with* the header so it can't oscillate. Never key
-this on the terminal height: three hosts with different chrome broke that.
-`tests/test_album_fit.py` checks all three at 24/32/45 rows, and the playlist page.
+`Resized`; `AlbumPage` and `ArtistPage` (with an album open) call
+`fit_artist_header`, which decides from the panel's height *with* the header
+so it can't oscillate. Never key this on the terminal height: the hosts
+(a tab, a pushed page) have different chrome. `tests/test_album_fit.py`
+checks each at 24/32/45 rows, and the playlist page.
 
 **Grids.** The container holds focus and `_cursor`, toggling `-selected` on
 cards; `selected_card()` returns the current one. Filtering hides/shows cards
@@ -753,8 +755,8 @@ uv run pytest
   that calls widget methods derives from `_utils.WidgetBase` (a `Widget` for the
   checker, `object` at run time) and declares what its host provides as stubs.
   A name that shadows a Textual member breaks silently (`set_loading(name)` on
-  `ArtistHeader` overrode `Widget.set_loading(bool)`: now `show_loading`);
-  mypy's override check finds these.
+  `ArtistHeader` overrode `Widget.set_loading(bool)`; an `ArtistPage._name`
+  put None in the breadcrumb): `tests/test_textual_names.py` fails on one.
 - Tests: `tests/factories.py` has the shared `track`, `numbered`, `stream` and
   `FakePlayer`; import them (`from factories import track`) instead of a new
   copy per module. `conftest.py` redirects config/store/image paths to a tmp dir; never
