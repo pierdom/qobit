@@ -110,6 +110,7 @@ and hides when there's no room, so the text always shows.
 |-----|--------|
 | `c` | Clear Up Next |
 | `X` | Clear Recently Played |
+| `Shift+↑` / `Shift+↓` | Move the highlighted Up Next track one place |
 | `f` | Favourite the highlighted track (or the now-playing one when the panel has focus) |
 
 The OS **previous** media key restarts the track in its first 3 seconds and

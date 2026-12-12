@@ -35,6 +35,9 @@ class QueueView(Widget):
     BINDINGS = [
         Binding("c", "clear_queue", "Clear queue", show=True),
         Binding("X", "clear_history", "Clear history", show=True),
+        # One footer entry for the pair.
+        Binding("shift+up", "move(-1)", "Move", key_display="shift+↑↓"),
+        Binding("shift+down", "move(1)", "Move down", show=False),
     ]
 
     # Below this width the right pane is dropped and the list goes full-width.
@@ -163,6 +166,25 @@ class QueueView(Widget):
         for row in self.query(TimelineRow):
             if row.role == "now":
                 row.set_paused(paused)
+
+    def _up_next_row(self) -> TimelineRow | None:
+        row = self.query_one("#queue-list", ListView).highlighted_child
+        return row if isinstance(row, TimelineRow) and row.role == "next" else None
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "move":
+            return self._up_next_row() is not None  # only Up Next can be reordered
+        return True
+
+    @on(ListView.Highlighted, "#queue-list")
+    def _on_highlighted(self, _: ListView.Highlighted) -> None:
+        self.refresh_bindings()  # Move up/down come and go with the row
+
+    def action_move(self, offset: int) -> None:
+        """Move the highlighted Up Next track one place. The cursor stays on
+        it: the reconcile keeps the row the cursor holds, wherever it goes."""
+        if row := self._up_next_row():
+            qapp(self).move_in_queue(row.track, offset)
 
     def action_clear_queue(self) -> None:
         app = qapp(self)

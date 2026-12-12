@@ -210,6 +210,45 @@ def test_remove_from_queue_returns_false_when_not_present(app):
     assert app.remove_from_queue(_track("not-queued")) is False
 
 
+# ── move_in_queue ────────────────────────────────────────────────────────────
+
+
+def test_move_swaps_an_up_next_track_with_its_neighbour(app):
+    a, b, c = _track("a"), _track("b"), _track("c")
+    app._timeline = [_track("now"), a, b, c]
+    app._cursor = 0
+    before = app.queue_version
+
+    assert app.move_in_queue(b, 1) is True
+    assert app.up_next == [a, c, b]
+    assert app.move_in_queue(b, -1) is True
+    assert app.up_next == [a, b, c]
+    assert app.queue_version == before + 2
+
+
+def test_move_stays_inside_up_next(app):
+    """Not above the first Up Next row (that would be the playing track) nor
+    below the last; a history track doesn't move."""
+    played, now, a, b = _track("p"), _track("now"), _track("a"), _track("b")
+    app._timeline = [played, now, a, b]
+    app._cursor = 1
+    before = app.queue_version
+
+    assert app.move_in_queue(a, -1) is False
+    assert app.move_in_queue(b, 1) is False
+    assert app.move_in_queue(played, 1) is False
+    assert app._timeline == [played, now, a, b] and app.queue_version == before
+
+
+def test_move_takes_the_exact_instance_of_a_track_queued_twice(app):
+    dup_a, x, dup_b = _track("dup"), _track("x"), _track("dup")
+    app._timeline = [_track("now"), dup_a, x, dup_b]
+    app._cursor = 0
+
+    assert app.move_in_queue(dup_b, -1) is True
+    assert app.up_next == [dup_a, dup_b, x]  # dup_b moved, dup_a stayed first
+
+
 # ── clear_queue / clear_history ──────────────────────────────────────────────
 
 
