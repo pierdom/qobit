@@ -112,7 +112,7 @@ based on.
 | `clear_upcoming()` | `REMOVE_TRACKS{all upcoming ids}` (`CLEAR_QUEUE` would drop the current track too) | `QUEUE_TRACKS_REMOVED` |
 | `clear_history()` | `REMOVE_TRACKS{all past ids}` | `QUEUE_TRACKS_REMOVED` |
 | `on_track_end()` | none: advance locally, report | — |
-| *(future)* reorder | `CTRL_SRVR_QUEUE_REORDER_TRACKS` | `QUEUE_TRACKS_REORDERED` |
+| `move(t, ±1)` | `CTRL_SRVR_QUEUE_REORDER_TRACKS{queue_item_ids=[t], insert_after=the item it will follow}` (none = the front; refused while the server shuffles: `insert_after` is in queue order, not play order) | `QUEUE_TRACKS_REORDERED` |
 
 The app's existing call sites (`play_track`, `jump_to`, the context-menu
 handlers, `_poll_player`'s natural-end branch) call `self._ctx.<method>` instead

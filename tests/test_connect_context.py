@@ -38,6 +38,7 @@ def ctx(monkeypatch):
         "queue_insert",
         "queue_add",
         "queue_remove",
+        "queue_reorder",
         "queue_replace_upcoming",
     ):
         monkeypatch.setattr(c.renderer, name, lambda *a, _n=name: calls.append((_n, *a)))
@@ -100,6 +101,66 @@ def test_autoplay_rows_are_read_only(ctx):
     auto_row = ctx.app._timeline[2]
     assert ctx.app.remove_from_queue(auto_row) is False
     assert ctx.calls == [] and "Autoplay" in ctx.app._last_flash
+
+
+def test_move_down_reorders_after_the_next_item(ctx):
+    _mirror(ctx, [1, 2, 3, 4], current=0)  # items 10 (playing), 11, 12, 13
+    assert ctx.app.move_in_queue(ctx.app._timeline[1], 1) is True
+    assert ctx.calls == [("queue_reorder", [11], 12)]
+
+
+def test_move_up_reorders_after_the_item_two_above(ctx):
+    _mirror(ctx, [1, 2, 3, 4], current=0)
+    ctx.app.move_in_queue(ctx.app._timeline[3], -1)  # 13 goes after 11
+    _mirror(ctx, [1, 2, 3, 4], current=0)  # the echo's rebuild
+    ctx.app.move_in_queue(ctx.app._timeline[2], -1)  # 12 goes after 10, the playing one
+    assert ctx.calls == [("queue_reorder", [13], 11), ("queue_reorder", [12], 10)]
+
+
+def test_a_move_waits_for_the_last_one_to_reach_the_mirror(ctx, monkeypatch):
+    """Computed from the old order, a second quick move would name the wrong
+    anchor (down then up would send the track to the front)."""
+    import qobit.ui.play_context as pc
+
+    now = [100.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: now[0])
+    _mirror(ctx, [1, 2, 3, 4], current=0)
+    assert ctx.app.move_in_queue(ctx.app._timeline[2], 1) is True
+    assert ctx.app.move_in_queue(ctx.app._timeline[2], -1) is False  # still the old order
+    _mirror(ctx, [1, 2, 4, 3], current=0)  # the echo's rebuild (ids by position)
+    assert ctx.app.move_in_queue(ctx.app._timeline[3], -1) is True
+    now[0] += pc.ECHO_TIMEOUT_S  # no rebuild came: don't wait for ever
+    assert ctx.app.move_in_queue(ctx.app._timeline[1], 1) is True
+    assert ctx.calls == [
+        ("queue_reorder", [12], 13),
+        ("queue_reorder", [13], 11),
+        ("queue_reorder", [11], 12),
+    ]
+
+
+def test_move_up_with_nothing_playing_goes_to_the_front(ctx):
+    _mirror(ctx, [1, 2, 3], current=0)
+    ctx.app._cursor = -1  # nothing current: the whole queue is Up Next
+    ctx.app.move_in_queue(ctx.app._timeline[1], -1)
+    assert ctx.calls == [("queue_reorder", [11], None)]
+
+
+def test_move_never_crosses_into_autoplay_or_past_the_playing_track(ctx):
+    _mirror(ctx, [1, 2, 3], current=0, autoplay=[88])
+    tl = ctx.app._timeline
+    assert ctx.app.move_in_queue(tl[2], 1) is False  # onto the autoplay row
+    assert ctx.app.move_in_queue(tl[3], -1) is False  # the autoplay row itself
+    assert ctx.app.move_in_queue(tl[1], -1) is False  # above the playing track
+    assert ctx.calls == [] and "Autoplay" in ctx.app._last_flash
+
+
+def test_a_shuffled_server_queue_is_not_reordered(ctx):
+    """insert_after names an item in the queue's own order, which isn't the
+    play order while the server shuffles."""
+    _mirror(ctx, [1, 2, 3], current=0)
+    ctx.renderer.queue.shuffle = True
+    assert ctx.app.move_in_queue(ctx.app._timeline[1], 1) is False
+    assert ctx.calls == [] and "shuffled" in ctx.app._last_flash
 
 
 def test_clear_up_next_spares_autoplay_and_clear_history_takes_the_past(ctx):

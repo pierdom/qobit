@@ -440,6 +440,7 @@ def _echo(kind: str, action: bytes, **kw) -> qp.QConnectMessage:
         "queue_tracks_added": qp.SrvrCtrlQueueTracksAdded,
         "queue_tracks_inserted": qp.SrvrCtrlQueueTracksInserted,
         "queue_tracks_removed": qp.SrvrCtrlQueueTracksRemoved,
+        "queue_tracks_reordered": qp.SrvrCtrlQueueTracksReordered,
         "queue_error_message": qp.SrvrCtrlQueueErrorMessage,
     }[kind]
     return _msg(**{field: cls(action_uuid=action, **kw)})
@@ -450,6 +451,7 @@ _CMD_FIELDS = (
     "ctrl_srvr_queue_insert_tracks",
     "ctrl_srvr_queue_remove_tracks",
     "ctrl_srvr_queue_load_tracks",
+    "ctrl_srvr_queue_reorder_tracks",
 )
 
 
@@ -464,16 +466,7 @@ def _last_cmd(sent):
 
 
 def _last_action(sent) -> bytes:
-    for m in reversed(sent):
-        for f in (
-            "ctrl_srvr_queue_add_tracks",
-            "ctrl_srvr_queue_insert_tracks",
-            "ctrl_srvr_queue_remove_tracks",
-            "ctrl_srvr_queue_load_tracks",
-        ):
-            if m.HasField(f):
-                return bytes(getattr(m, f).action_uuid)
-    raise AssertionError("no queue command sent")
+    return bytes(_last_cmd(sent).action_uuid)
 
 
 class QueueErrPort(FakePort):
@@ -543,6 +536,21 @@ def test_insert_after_current_item_and_at_front():
     assert cmd.HasField("insert_after") and cmd.insert_after == 3
     asyncio.run(r.handle(_echo("queue_tracks_inserted", _last_action(sent))))
     r.queue_insert([9], after_item_id=None)
+    assert not _last_cmd(sent).HasField("insert_after")
+
+
+def test_reorder_names_the_items_and_the_one_they_follow():
+    """Item ids restart at 0 per queue: insert_after=0 is a real item, and
+    only None means the front."""
+    r, _, sent = _make()
+    _activate(r)
+    r.queue_reorder([5], after_item_id=0)
+    cmd = _last_cmd(sent)
+    assert list(cmd.queue_item_ids) == [5]
+    assert cmd.HasField("insert_after") and cmd.insert_after == 0
+    asyncio.run(r.handle(_echo("queue_tracks_reordered", _last_action(sent))))
+    assert r._in_flight is None  # the echo released the line
+    r.queue_reorder([5], after_item_id=None)
     assert not _last_cmd(sent).HasField("insert_after")
 
 

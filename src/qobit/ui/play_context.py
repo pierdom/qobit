@@ -20,11 +20,12 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import random
+import time
 from typing import TYPE_CHECKING
 
 from ..connect import device_info
 from ..connect.queue import ServerQueue
-from ..connect.renderer import PLAYING, ConnectRenderer
+from ..connect.renderer import ECHO_TIMEOUT_S, PLAYING, ConnectRenderer
 from ..connect.session import ConnectSession
 from ..qobuz.client import QobuzError
 from ..qobuz.models import Track
@@ -45,6 +46,16 @@ def unplayable_notice(track: Track, result: str) -> str:
     if result == "sample":
         return f"Not streamable (preview only): {track.display_title}"
     return f"Not available on Qobuz: {track.display_title}"
+
+
+def ahead_index(app: QobitApp, track: Track) -> int | None:
+    """Where ``track`` sits in Up Next: the exact instance first (the same
+    track can be queued twice), else the first with its id."""
+    ahead = range(app._cursor + 1, len(app._timeline))
+    idx = next((i for i in ahead if app._timeline[i] is track), None)
+    if idx is None:
+        idx = next((i for i in ahead if app._timeline[i].id == track.id), None)
+    return idx
 
 
 class LocalPlayContext:
@@ -138,20 +149,26 @@ class LocalPlayContext:
         return True
 
     def remove(self, track: Track) -> bool:
-        """Drop a track from Up Next. Identity first (the exact queued
-        instance), then the first id match ahead of the cursor."""
+        """Drop a track from Up Next."""
         app = self.app
-        for i in range(app._cursor + 1, len(app._timeline)):
-            if app._timeline[i] is track:
-                del app._timeline[i]
-                app.queue_version += 1
-                return True
-        for i in range(app._cursor + 1, len(app._timeline)):
-            if app._timeline[i].id == track.id:
-                del app._timeline[i]
-                app.queue_version += 1
-                return True
-        return False
+        idx = ahead_index(app, track)
+        if idx is None:
+            return False
+        del app._timeline[idx]
+        app.queue_version += 1
+        return True
+
+    def move(self, track: Track, offset: int) -> bool:
+        """Swap an Up Next track with its neighbour (``offset`` -1 or 1),
+        staying in Up Next."""
+        app = self.app
+        i = ahead_index(app, track)
+        if i is None or not app._cursor < i + offset < len(app._timeline):
+            return False
+        tl = app._timeline
+        tl[i], tl[i + offset] = tl[i + offset], tl[i]
+        app.queue_version += 1
+        return True
 
     def reset(self) -> None:
         """Empty the timeline: history, current track, Up Next (logout). Local
@@ -201,6 +218,9 @@ class ConnectPlayContext:
         self._tracks: dict[int, Track] = {}
         self._fetch_sem = asyncio.Semaphore(8)
         self._mirror_gen = 0
+        # When a move was sent and the mirror hasn't been rebuilt since: the
+        # next move waits for it, or it would be computed from the old order.
+        self._move_sent: float | None = None
 
     @property
     def active(self) -> bool:
@@ -277,16 +297,37 @@ class ConnectPlayContext:
         """Remove an Up Next row. Mirror rows are distinct objects (see
         queue_changed), so identity finds the exact row even for duplicates."""
         app = self.app
-        ahead = range(app._cursor + 1, len(app._timeline))
-        idx = next((i for i in ahead if app._timeline[i] is track), None)
-        if idx is None:
-            idx = next((i for i in ahead if app._timeline[i].id == track.id), None)
+        idx = ahead_index(app, track)
         if idx is None or idx >= len(self._item_ids):
             return False
         if self._autoplay_rows[idx]:
             app._flash_status(_AUTOPLAY_READONLY)
             return False
         self.renderer.queue_remove([self._item_ids[idx]])
+        return True
+
+    def move(self, track: Track, offset: int) -> bool:
+        """Move an Up Next row one place: the server reorders, the echo
+        rebuilds the mirror. ``insert_after`` names an item in the queue's own
+        order, which is the play order only while the server isn't shuffling."""
+        app = self.app
+        sent = self._move_sent
+        if sent is not None and time.monotonic() - sent < ECHO_TIMEOUT_S:
+            return False  # the last move hasn't reached the mirror yet
+        i = ahead_index(app, track)
+        if i is None or not app._cursor < i + offset < len(self._item_ids):
+            return False
+        j = i + offset
+        if self._autoplay_rows[i] or self._autoplay_rows[j]:
+            app._flash_status(_AUTOPLAY_READONLY)
+            return False
+        if self.renderer.queue.shuffle:
+            app._flash_status("A shuffled Connect queue can't be reordered from qobit")
+            return False
+        after = j if offset > 0 else j - 1  # the row it will follow
+        anchor = self._item_ids[after] if after >= 0 else None
+        self.renderer.queue_reorder([self._item_ids[i]], anchor)
+        self._move_sent = time.monotonic()
         return True
 
     def replace_upcoming(self, tracks: list[Track]) -> bool:
@@ -382,6 +423,7 @@ class ConnectPlayContext:
         app._cursor = (
             self._item_ids.index(current_item_id) if current_item_id in self._item_ids else -1
         )
+        self._move_sent = None
         app.queue_version += 1
 
     def queue_error(self, message: str) -> None:

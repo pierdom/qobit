@@ -146,7 +146,10 @@ playback. Connect mutators send `CTRL_SRVR_QUEUE_*` commands and return; the
 timeline changes only on the server's echo. Commands go one at a time (each
 carries the queue version; the next waits for its predecessor's echo, matched
 by `action_uuid`, 10 s timeout, and is built only after the echo is applied).
-QUEUE_ERROR drops pending commands and resyncs. Mirror rows are distinct
+QUEUE_ERROR drops pending commands and resyncs. `move` (Shift+↑/↓ on an Up
+Next row) sends `REORDER_TRACKS` and is refused while the server shuffles
+(`insert_after` counts in queue order, not play order); the next move waits
+for the mirror's rebuild (from the old order it named the wrong anchor). Mirror rows are distinct
 `Track` objects so remove-by-identity works; autoplay rows are read-only.
 Transport actions check `self._ctx is not self._local_ctx` to go through the
 renderer. Protocol facts that each cost a bug:
@@ -802,7 +805,7 @@ uv run pytest
 
 - `i` menu on playlists; Search, AlbumScreen, PlaylistScreen and PlaylistsView
   redesign (art, richer headers, quality badges); TrackScreen detail overlay.
-- Queue reorder; ReplayGain, CMAF fallback.
+- ReplayGain, CMAF fallback.
 - Qobuz Connect phase 3 (autoplay ↔ radio, shuffle/repeat UI, play reporting),
   phase 4 (qobit as controller, LAN discovery).
 

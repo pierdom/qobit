@@ -7,6 +7,14 @@ Releasing: bump `version` in `pyproject.toml` (the only place it lives), add
 an entry here, `uv lock`, commit, then push the tag `vX.Y.Z`: the release
 workflow publishes to PyPI and creates the GitHub release from this entry.
 
+## [Unreleased]
+
+### Added
+
+- Reorder the queue: `Shift+↑` / `Shift+↓` move the highlighted Up Next track
+  one place, and the cursor stays on it. Works under Qobuz Connect too, except
+  while the queue is shuffled there.
+
 ## [0.15.1] - 2026-11-22
 
 ### Fixed

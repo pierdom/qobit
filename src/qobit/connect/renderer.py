@@ -84,7 +84,7 @@ _ECHOES = {
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_ERROR_MESSAGE: "srvr_ctrl_queue_error_message",
 }
 # An unanswered command stops blocking the line after this long.
-_ECHO_TIMEOUT_S = 10.0
+ECHO_TIMEOUT_S = 10.0
 
 
 class PlayerPort(Protocol):
@@ -392,6 +392,24 @@ class ConnectRenderer:
             )
         )
 
+    def queue_reorder(self, item_ids: list[int], after_item_id: int | None) -> None:
+        """Move ``item_ids`` after ``after_item_id`` (None = to the front)."""
+
+        def build(action: bytes) -> qp.QConnectMessage:
+            cmd = qp.CtrlSrvrQueueReorderTracks(
+                queue_version_ref=self.queue.version,
+                action_uuid=action,
+                queue_item_ids=item_ids,
+            )
+            if after_item_id is not None:
+                cmd.insert_after = after_item_id
+            return qp.QConnectMessage(
+                message_type=qp.MESSAGE_TYPE_CTRL_SRVR_QUEUE_REORDER_TRACKS,
+                ctrl_srvr_queue_reorder_tracks=cmd,
+            )
+
+        self._enqueue(build)
+
     def queue_replace_upcoming(self, track_ids: list[int]) -> None:
         """Swap everything after the current item for ``track_ids`` (song
         radio). Which items to remove is decided *when the command is sent*,
@@ -424,7 +442,7 @@ class ConnectRenderer:
 
     def _dispatch(self) -> None:
         if self._in_flight is not None:
-            if time.monotonic() - self._in_flight[1] < _ECHO_TIMEOUT_S:
+            if time.monotonic() - self._in_flight[1] < ECHO_TIMEOUT_S:
                 return
             log.warning("connect: queue command unanswered, moving on")
             self._in_flight = None

@@ -1028,6 +1028,10 @@ class QobitApp(App[None]):
         of the cursor. Returns whether it removed."""
         return self._ctx.remove(track)
 
+    def move_in_queue(self, track: Track, offset: int) -> bool:
+        """Move an Up Next track one place up (-1) or down (1)."""
+        return self._ctx.move(track, offset)
+
     @property
     def _ctx(self) -> LocalPlayContext | ConnectPlayContext:
         """Who owns the timeline right now."""
