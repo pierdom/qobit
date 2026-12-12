@@ -7,13 +7,21 @@ Releasing: bump `version` in `pyproject.toml` (the only place it lives), add
 an entry here, `uv lock`, commit, then push the tag `vX.Y.Z`: the release
 workflow publishes to PyPI and creates the GitHub release from this entry.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-12
 
 ### Added
 
 - Reorder the queue: `Shift+↑` / `Shift+↓` move the highlighted Up Next track
   one place, and the cursor stays on it. Works under Qobuz Connect too, except
   while the queue is shuffled there.
+
+### Changed
+
+- Internal restructuring: playback, lyrics, gapless, library, radio and the
+  card grids each moved out of the app class into their own modules
+  (`docs/architecture.md` maps them). No change in how qobit looks or behaves.
+- The code is type-checked with mypy in CI.
+- Dependencies: httpx 0.29.0, pyobjc-framework-mediaplayer 13.1.
 
 ## [0.15.1] - 2026-11-22
 

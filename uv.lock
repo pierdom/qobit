@@ -1751,7 +1751,7 @@ wheels = [
 
 [[package]]
 name = "qobit"
-version = "0.15.1"
+version = "0.16.0"
 source = { editable = "." }
 dependencies = [
     { name = "dbus-fast", marker = "sys_platform == 'linux'" },
