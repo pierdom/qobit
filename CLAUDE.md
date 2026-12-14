@@ -522,7 +522,11 @@ Textual sends every widget a Resize each time its tab is shown.
 breadcrumb, bio) is `markup=False`; where a markup string is unavoidable (a
 mixed style, a border title) its API text goes through `_utils.markup_escape`,
 never rich's `escape` (it skips capitalised tags: `[PIAS]` vanished).
-`heart_suffix()` is the only place the ♥
+A clickable name is `_utils.link(text, "app.<action>")` in a markup
+Label, styled with `link_css` (the label's colour, underlined on hover; Textual's
+default hover paints a fill). Link actions don't bubble: a bare
+`@click=x` reaches only the Label, so links call app actions
+(`action_open_artist`, `action_open_playing`). `heart_suffix()` is the only place the ♥
 part is built. Row titles go through `playing_content(lead, text, …, width=)`:
 a fixed gutter (`GUTTER_ICON`/`GUTTER_NUM`/`GUTTER_NUM_LONG`) where ▶/⏸
 replaces the lead, and `meta_indent(width)` for the second line, one width per

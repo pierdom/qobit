@@ -1525,6 +1525,15 @@ class QobitApp(App[None]):
 
         self.push_screen(ArtistScreen(artist_id))
 
+    # Targets of `[@click=app.…]` links in labels (actions don't bubble: a
+    # link without the `app.` namespace only reaches its own Label).
+
+    def action_open_artist(self, artist_id: str) -> None:
+        self.open_artist(artist_id)
+
+    def action_open_playing(self, kind: str) -> None:
+        self.menu.open_playing(kind)
+
     def action_seek_back(self) -> None:
         if self._ctx is not self._local_ctx:
             self._seek_to(max(0.0, self.playback_pos - 10.0))

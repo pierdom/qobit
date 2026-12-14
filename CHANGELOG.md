@@ -7,6 +7,13 @@ Releasing: bump `version` in `pyproject.toml` (the only place it lives), add
 an entry here, `uv lock`, commit, then push the tag `vX.Y.Z`: the release
 workflow publishes to PyPI and creates the GitHub release from this entry.
 
+## [Unreleased]
+
+### Added
+
+- Click the artist or the album in the Now Playing panel to open its page, and
+  the artist on an album page. Names are underlined under the mouse.
+
 ## [0.16.0] - 2026-12-12
 
 ### Added

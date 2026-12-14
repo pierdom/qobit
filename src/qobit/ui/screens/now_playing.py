@@ -14,7 +14,7 @@ from textual_image.widget import TGPImage
 
 from ...qobuz.models import Track
 from .._now_playing import heart_suffix
-from .._utils import qapp, strip_html
+from .._utils import link, link_css, markup_escape, qapp, strip_html
 from ..widgets.art import Art, load_cover, square_width
 from ..widgets.transport import signal_parts
 
@@ -103,14 +103,19 @@ class NowPlayingHero(Widget):
     NowPlayingHero .hero-bio {
         width: 1fr; color: $qobit-muted; text-align: left;
     }
-    """
+    """ + link_css(
+        "NowPlayingHero .hero-artist, NowPlayingHero .hero-album",
+        "$qobit-accent-text",
+        "$qobit-accent-text",
+    )
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="hero-art-row"):
             yield Art(id="hero-art")
         yield Label("", classes="hero-title")
-        yield Label("", classes="hero-artist", markup=False)
-        yield Label("", classes="hero-album", markup=False)
+        # A click on the artist or the album opens its page.
+        yield Label("", classes="hero-artist")
+        yield Label("", classes="hero-album")
         yield Label("", classes="hero-meta", markup=False)
         yield Label("", classes="hero-quality", markup=False)
         yield Label("", classes="hero-lamp", markup=False)
@@ -196,12 +201,12 @@ class NowPlayingHero(Widget):
 
         heart = heart_suffix(self._favorite)
         self.query_one(".hero-title", Label).update(Content.assemble(t.display_title, heart))
-        self.query_one(".hero-artist", Label).update(t.artist)
+        self.query_one(".hero-artist", Label).update(link(t.artist, "app.open_playing('artist')"))
 
         album = app.now_playing_album
-        album_parts = [t.album]
+        album_parts = [link(t.album, "app.open_playing('album')")]
         if album and album.year:
-            album_parts.append(str(album.year))
+            album_parts.append(markup_escape(str(album.year)))
         self.query_one(".hero-album", Label).update("  ·  ".join(p for p in album_parts if p))
 
         meta_parts = [b for b in (album.genre, album.label) if b] if album else []

@@ -84,17 +84,27 @@ class MenuController:
 
     # ── opening a menu ───────────────────────────────────────────────────────
 
+    def _playing(self) -> Track | None:
+        """The track that's playing, or the paused one restored from the last
+        session."""
+        host = self.host
+        return host.now_playing or (host._pending_resume[0] if host._pending_resume else None)
+
     def goto(self) -> None:
-        """``g``: go to the artist or album of the track that's playing (or the
-        paused one restored from the last session)."""
+        """``g``: go to the artist or album of the playing track."""
         from .screens.context_menu import GoToMenu
 
-        host = self.host
-        track = host.now_playing or (host._pending_resume[0] if host._pending_resume else None)
+        track = self._playing()
         if track is None:
             self._flash("Nothing is playing")
             return
-        host.push_screen(GoToMenu(track), lambda action: self.choose(action, track))
+        self.host.push_screen(GoToMenu(track), lambda action: self.choose(action, track))
+
+    def open_playing(self, kind: str) -> None:
+        """Open the playing track's ``kind`` page ("artist" or "album"): a
+        click on its name in the Now Playing panel."""
+        if kind in ("artist", "album") and (track := self._playing()) is not None:
+            self.choose(kind, track)
 
     async def track_menu(self) -> None:
         """``i``: the menu for what's highlighted in the focused widget. A track

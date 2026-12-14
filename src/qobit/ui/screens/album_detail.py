@@ -21,7 +21,7 @@ from .._now_playing import (
     heart_suffix,
     playing_content,
 )
-from .._utils import DETAIL_HEADER_CSS, markup_escape, qapp, readout, strip_html, within
+from .._utils import DETAIL_HEADER_CSS, link, markup_escape, qapp, readout, strip_html, within
 from ..widgets.art import Art, load_cover, square_width
 from ..widgets.lists import TrackListView
 
@@ -211,7 +211,7 @@ class AlbumDetailPanel(NowPlayingViewMixin, Widget):
         self.query_one(Art).placeholder = album.title
         self.border_title = readout("Album")  # the title is in bold right below
         year = str(album.year) if album.year else "—"
-        parts: list[str] = [markup_escape(album.artist), year]
+        parts: list[str] = [self._artist_text(album), year]
         if album.genre:
             parts.append(markup_escape(album.genre))
         self.refresh_heart()
@@ -225,6 +225,19 @@ class AlbumDetailPanel(NowPlayingViewMixin, Widget):
         if album.image_url:
             self._fetch_art(album.image_url)
         self._fetch_full_album(album)
+
+    def _artist_text(self, album: Album) -> str:
+        """The album's artist, a link to their page unless the panel is
+        already on it (an album opened from the artist's own page). The id
+        goes into markup: letters and digits only."""
+        artist_id = album.artist_id
+        here = next(
+            (a for n in self.ancestors if (a := getattr(n, "page_artist", None)) is not None),
+            None,
+        )
+        if not artist_id or not artist_id.isalnum() or (here is not None and here.id == artist_id):
+            return markup_escape(album.artist)
+        return link(album.artist, f"app.open_artist('{artist_id}')")
 
     def refresh_heart(self) -> None:
         """The title, with a ♥ when the album is in the user's favourites."""
@@ -284,7 +297,7 @@ class AlbumDetailPanel(NowPlayingViewMixin, Widget):
                 f"[italic]{markup_escape(full.version)}[/italic]" if full.version else "",
             )
             year = str(full.year) if full.year else "—"
-            sub_parts: list[str] = [markup_escape(full.artist), year]
+            sub_parts: list[str] = [self._artist_text(full), year]
             if full.genre:
                 sub_parts.append(markup_escape(full.genre))
             if dur := full.total_duration_str:
