@@ -131,6 +131,7 @@ class FakePort:
         self.unplayable = unplayable or set()
         self.active_calls: list[bool] = []
         self.mirror_cursor_item = None
+        self.modes_calls = 0
 
     async def load_track(self, track_id, start_s, play):
         self.loaded.append((track_id, start_s, play))
@@ -162,6 +163,9 @@ class FakePort:
 
     def active_changed(self, active):
         self.active_calls.append(active)
+
+    def modes_changed(self):
+        self.modes_calls += 1
 
 
 def _msg(**kw) -> qp.QConnectMessage:
@@ -653,3 +657,61 @@ def test_only_one_connect_instance_per_machine(tmp_path):
     again = acquire_instance_lock(path)
     assert again is not None
     again.close()
+
+
+# ── shuffle and repeat (phase 3) ─────────────────────────────────────────────
+
+
+def _loaded_queue(r: ConnectRenderer, tracks: list[int], pos: int = 0) -> None:
+    asyncio.run(r.handle(_msg(srvr_ctrl_queue_tracks_loaded=_loaded(tracks, pos=pos))))
+
+
+def test_repeat_set_by_any_app_reaches_the_renderer():
+    """Seen live: the server tells every participant with LOOP_MODE_SET (also
+    after each QUEUE_STATE); SRVR_RNDR_SET_LOOP_MODE was all qobit heard."""
+    r, port, sent = _make()
+    _activate(r)
+    _loaded_queue(r, [100, 101])
+    calls = port.modes_calls
+    asyncio.run(r.handle(_msg(srvr_ctrl_loop_mode_set=qp.SrvrCtrlLoopModeSet(loop_mode=LOOP_ALL))))
+    assert r.loop == LOOP_ALL and port.modes_calls == calls + 1
+    assert _reports(sent)[-1].next_queue_item_id == 1
+    asyncio.run(r.handle(_msg(srvr_rndr_set_loop_mode=qp.SrvrRndrSetLoopMode(loop_mode=LOOP_ONE))))
+    assert r.loop == LOOP_ONE and _reports(sent)[-1].next_queue_item_id == 0
+
+
+def test_the_next_key_moves_on_under_repeat_one():
+    r, _, _ = _make()
+    _activate(r)
+    _loaded_queue(r, [100, 101])
+    r.loop = LOOP_ONE
+    asyncio.run(r.track_ended())  # natural end: the same track again
+    assert r.track_id == 100
+    asyncio.run(r.track_ended(natural=False))  # the next key
+    assert r.track_id == 101
+    asyncio.run(r.track_ended(natural=False))  # and it wraps, like repeat-all
+    assert r.track_id == 100
+
+
+def test_shuffle_on_carries_a_seed_and_the_playing_item_as_pivot():
+    """Without a seed the server refuses: "shuffleSeed is undefined"."""
+    r, _, sent = _make()
+    _activate(r)
+    _loaded_queue(r, [100, 101, 102], pos=1)
+    r.set_shuffle(True)
+    cmd = sent[-1].ctrl_srvr_set_shuffle_mode
+    assert cmd.shuffle_mode and cmd.HasField("shuffle_seed")
+    assert cmd.shuffle_pivot_queue_item_id == 1
+    echo = qp.SrvrCtrlShuffleModeSet(action_uuid=cmd.action_uuid, shuffle_mode=True)
+    asyncio.run(r.handle(_msg(srvr_ctrl_shuffle_mode_set=echo)))
+    assert r._in_flight is None  # the echo released the line
+    r.set_shuffle(False)
+    off = sent[-1].ctrl_srvr_set_shuffle_mode
+    assert not off.shuffle_mode and not off.HasField("shuffle_seed")
+
+
+def test_set_loop_is_sent_as_is():
+    r, _, sent = _make()
+    _activate(r)
+    r.set_loop(LOOP_ALL)
+    assert sent[-1].ctrl_srvr_set_loop_mode.loop_mode == LOOP_ALL

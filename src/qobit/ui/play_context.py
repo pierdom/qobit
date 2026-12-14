@@ -24,7 +24,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..connect import device_info
-from ..connect.queue import ServerQueue
+from ..connect.queue import LOOP_ALL, LOOP_OFF, LOOP_ONE, ServerQueue
 from ..connect.renderer import ECHO_TIMEOUT_S, PLAYING, ConnectRenderer
 from ..connect.session import ConnectSession
 from ..qobuz.client import QobuzError
@@ -33,6 +33,10 @@ from ..qobuz.sanitize import clean
 
 if TYPE_CHECKING:
     from .app import QobitApp
+
+# qobit's repeat setting ↔ the Connect loop mode.
+_LOOP_OF = {"off": LOOP_OFF, "all": LOOP_ALL, "one": LOOP_ONE}
+_REPEAT_OF = {v: k for k, v in _LOOP_OF.items()}
 
 
 # _play_stream results for a track qobit won't play: a preview-only one
@@ -92,9 +96,18 @@ class LocalPlayContext:
         app.queue_version += 1
         await app._do_play(app._timeline[index])
 
-    async def advance(self) -> None:
+    async def advance(self, natural: bool = True) -> None:
+        """The next track: at the natural end of one (``natural``), or a skip
+        (next key), where repeat-one moves on too."""
         app = self.app
-        at_end = app._cursor + 1 >= len(app._timeline)
+        nxt = app.next_index(natural)
+        if nxt is not None and nxt <= app._cursor:
+            # Repeat: the same track again, or back to the top of the list.
+            app._cursor = nxt
+            app.queue_version += 1
+            await app._do_play(app._timeline[nxt])
+            return
+        at_end = nxt is None
         if at_end and app.radio_mode and app.now_playing is not None:
             # Timeline ran out under endless radio: refill from suggestions
             # seeded by the just-finished track (still now_playing here).
@@ -271,8 +284,19 @@ class ConnectPlayContext:
         if 0 <= index < len(self._item_ids):
             await self.renderer.jump(self._item_ids[index])
 
-    async def advance(self) -> None:
-        await self.renderer.track_ended()
+    async def advance(self, natural: bool = True) -> None:
+        await self.renderer.track_ended(natural)
+
+    def set_shuffle(self, on: bool) -> None:
+        self.renderer.set_shuffle(on)
+
+    def set_repeat(self, mode: str) -> None:
+        self.renderer.set_loop(_LOOP_OF[mode])
+
+    def modes_changed(self) -> None:
+        """The server's shuffle or repeat changed: the transport shows them."""
+        self.app.connect_shuffle = self.renderer.queue.shuffle
+        self.app.connect_repeat = _REPEAT_OF.get(self.renderer.loop, "off")
 
     def clear_queue(self) -> bool:
         ids = self._upcoming()

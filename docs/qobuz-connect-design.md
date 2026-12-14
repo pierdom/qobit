@@ -185,11 +185,17 @@ Phase 3, not built yet. Two "keep playing" mechanisms can't both run:
 
 ## Shuffle and repeat
 
-Read-only so far: when `shuffle_mode` is on, the mirror is built in play order
-using `shuffled_track_indexes`, so Up Next shows what will play. On natural end, `next_track` from the last `SET_STATE` wins over our own
-list. Repeat (`SET_LOOP_MODE`) is honoured for `REPEAT_ONE` and `REPEAT_ALL` at
-natural end. qobit gets no local shuffle UI until it has one in local mode
-too.
+When `shuffle_mode` is on, the mirror is built in play order using
+`shuffled_track_indexes`, so Up Next shows what will play. Repeat is honoured
+for `REPEAT_ONE` and `REPEAT_ALL` at natural end; the next key moves on under
+`REPEAT_ONE` (and wraps).
+
+Built (phase 3): `S` and `E` send `CTRL_SRVR_SET_SHUFFLE_MODE` (with a random
+`shuffle_seed` and the playing item as `shuffle_pivot_queue_item_id`: the
+server refuses on without a seed) and `CTRL_SRVR_SET_LOOP_MODE`. The renderer
+follows the loop mode from `SRVR_CTRL_LOOP_MODE_SET`, which every participant
+gets when any app changes it (and after each `QUEUE_STATE`), and the transport
+shows the server's modes. Verified live 2026-12-14.
 
 ## Bit-perfect
 

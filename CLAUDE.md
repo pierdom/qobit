@@ -227,12 +227,28 @@ API has `has_lyrics` on `track/get` only and no endpoint for the text (probed
 2026-11-19): the provider list is where one would go. `tests/test_lyrics_*.py`.
 
 **Shuffle** (`app.shuffle`, config `shuffle`, `S`, palette, `--[no-]shuffle`,
-`[ ⤮ SHUFFLE ]`; local only, `check_action` hides the key under Connect). It
+`[ ⤮ SHUFFLE ]`). It
 permutes the timeline itself, so Up Next, Previous, persistence and gapless
 need nothing special: `LocalPlayContext.load` shuffles the queue it splices in
 (chosen track first), `queue_last` inserts at a random place,
 `shuffle_upcoming` runs when it is turned on. `queue_next` and the radio
 refill don't shuffle. Off only stops future shuffling. `tests/test_shuffle.py`.
+
+**Repeat** (`app.repeat` "off"/"all"/"one", config `repeat`, `E`, palette,
+`[ ↻ REPEAT ]`). One rule, `app.next_index(natural)`, serves the natural end
+(`LocalPlayContext.advance`), gapless (`next_track`, `step_to_next`) and the
+next key: one replays only at a *natural* end (`_advance_queue(natural=False)`
+for the next key and unplayable skips), all wraps to index 0 and comes before
+endless radio. `tests/test_repeat.py`.
+
+**Shuffle and repeat under Connect** are the server's: `S`/`E` call
+`ConnectPlayContext.set_shuffle`/`set_repeat` (`CTRL_SRVR_SET_SHUFFLE_MODE`
+needs a `shuffle_seed`, else "shuffleSeed is undefined"; the playing item is
+the pivot; `SET_LOOP_MODE` is no queue command). The renderer learns the loop
+from `SRVR_CTRL_LOOP_MODE_SET` (what every participant hears) as well as
+`SRVR_RNDR_SET_LOOP_MODE`, and calls `port.modes_changed()`, which sets
+`app.connect_shuffle`/`connect_repeat`; the transport shows those while active
+and the user's settings stay untouched.
 
 **Gapless** (`ui/gapless.py` `GaplessQueue` holds the state and logic, the app
 wires it as `app.gapless_queue` and supplies the `GaplessHost` members; local only; `app.gapless`, config `gapless`, default on,

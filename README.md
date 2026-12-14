@@ -48,7 +48,7 @@ It works best in Ghostty or kitty (see [Terminal](#terminal)).
   live filter. Add favourites and follow artists from any list with `i`.
 - A queue you can move back and forth in without losing tracks. It's restored
   when you restart qobit.
-- Shuffle (`S`).
+- Shuffle (`S`) and repeat (`E`), also under Qobuz Connect.
 - Synced lyrics from LRCLIB, shown beside the now-playing panel when the
   terminal is big enough (`l`). Each lookup sends the track's artist, title,
   album and length to lrclib.net; `--no-lyrics` or the command palette turns
@@ -132,7 +132,7 @@ command palette (`Ctrl+P`, then "Images", saved):
 |---|---|---|---|
 | `1`–`7` | switch tab | `Space` | pause / resume |
 | `/` | filter | `[` `]` | seek 10 s |
-| `s` `r` | sort, reverse | `R` `S` | song radio, shuffle |
+| `s` `r` | sort, reverse | `R` `S` `E` | song radio, shuffle, repeat |
 | `l` `L` | lyrics (panel, full screen) | | |
 | `i` | menu: queue, favourite, follow | `g` | go to artist / album |
 | `f` | favourite | `Ctrl+P` | command palette |
