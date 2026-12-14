@@ -40,6 +40,7 @@ def ctx(monkeypatch):
         "queue_remove",
         "queue_reorder",
         "queue_replace_upcoming",
+        "autoplay_load",
     ):
         monkeypatch.setattr(c.renderer, name, lambda *a, _n=name: calls.append((_n, *a)))
 
@@ -48,11 +49,19 @@ def ctx(monkeypatch):
 
     monkeypatch.setattr(c, "_track", fake_track)
     c.calls = calls
+    c.workers = []  # coroutines the context asked the app to run
+    app.run_worker = lambda coro, **kw: c.workers.append(coro)
     app._flash_status = lambda msg, secs=3.0: setattr(app, "_last_flash", msg)
     return c
 
 
-def _mirror(c: ConnectPlayContext, tracks: list[int], current: int, autoplay: list[int] = ()):
+def _mirror(
+    c: ConnectPlayContext,
+    tracks: list[int],
+    current: int,
+    autoplay: list[int] = (),
+    autoplay_mode: bool = False,
+):
     """Server queue: tracks get item ids 10, 11, …; autoplay 50, 51, …"""
     q = ServerQueue()
     q.set_state(
@@ -64,8 +73,10 @@ def _mirror(c: ConnectPlayContext, tracks: list[int], current: int, autoplay: li
             autoplay_tracks=[
                 qp.QueueTrackRef(queue_item_id=50 + i, track_id=t) for i, t in enumerate(autoplay)
             ],
+            autoplay_mode=autoplay_mode,
         )
     )
+    c.renderer.queue = q
     c.renderer.item_id = 10 + current
     asyncio.run(c.queue_changed(q, 10 + current))
 
@@ -193,3 +204,58 @@ def test_song_radio_replaces_up_next(ctx):
     _mirror(ctx, [1, 2, 3], current=0)
     assert ctx.replace_upcoming([_track(41), _track(42)]) is True
     assert ctx.calls == [("queue_replace_upcoming", [41, 42])]
+
+
+# ── autoplay (phase 3): qobit fills it, as a controlling app would ──────────
+
+
+def _radio(ctx, monkeypatch, ids=(77, 78)):
+    seeds: list[str] = []
+
+    async def fetch(seed):
+        seeds.append(seed.id)
+        return [_track(i) for i in ids]
+
+    monkeypatch.setattr(ctx.app, "_fetch_radio", fetch)
+    return seeds
+
+
+def _run_workers(ctx) -> None:
+    while ctx.workers:
+        asyncio.run(ctx.workers.pop(0))
+
+
+def test_the_last_track_with_autoplay_on_loads_radio_suggestions_once(ctx, monkeypatch):
+    seeds = _radio(ctx, monkeypatch)
+    _mirror(ctx, [1, 2], current=1, autoplay_mode=True)
+    _run_workers(ctx)
+    assert seeds == ["2"] and ctx.calls == [("autoplay_load", [77, 78])]
+    _mirror(ctx, [1, 2], current=1, autoplay_mode=True)  # another rebuild, same track
+    _run_workers(ctx)
+    assert len(ctx.calls) == 1
+
+
+def test_no_autoplay_fill_when_it_is_off_lined_up_or_repeating(ctx, monkeypatch):
+    from qobit.connect.queue import LOOP_ALL
+
+    seeds = _radio(ctx, monkeypatch)
+    _mirror(ctx, [1, 2], current=1)  # autoplay off
+    _mirror(ctx, [1, 2], current=0, autoplay_mode=True)  # tracks still queued
+    _mirror(ctx, [1, 2], current=1, autoplay=[88], autoplay_mode=True)  # already lined up
+    ctx.renderer.loop = LOOP_ALL
+    _mirror(ctx, [1, 3], current=1, autoplay_mode=True)  # repeat keeps it going
+    _run_workers(ctx)
+    assert seeds == [] and ctx.calls == []
+
+
+def test_the_switch_and_the_shown_mode_are_the_servers(ctx, monkeypatch):
+    _radio(ctx, monkeypatch)
+    sent: list[bool] = []
+    monkeypatch.setattr(ctx.renderer, "set_autoplay", sent.append)
+    monkeypatch.setattr(ctx.app, "_flash_status", lambda msg, secs=3.0: None)
+    ctx.app.radio_mode = False
+    ctx.app.action_toggle_radio_mode()
+    assert sent == [True] and ctx.app.radio_mode is False  # the local setting stays
+    _mirror(ctx, [1, 2], current=0, autoplay=[88, 89], autoplay_mode=True)
+    ctx.modes_changed()
+    assert ctx.app.connect_autoplay is True and ctx.app.autoplay_count == 2

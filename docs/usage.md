@@ -153,6 +153,13 @@ transport title shows `[ ⤮ SHUFFLE ]`.
 anything); *one* plays the track again when it ends, while the next key still
 moves on. The transport shows `[ ↻ REPEAT ]` or `[ ↻ REPEAT ONE ]`.
 
+**Plays are reported to Qobuz**, as its own players do, so they count for the
+artists and in your account: when a track starts, and when it ends, with the
+time you listened (seeks and pauses not counted). Plays Qobuz can't be told
+about yet wait in memory until the next try; quitting sends what is left.
+Under Qobuz Connect the same happens while qobit plays. To turn it off, set
+`"report_plays": false` in `~/.config/qobit/config.json`.
+
 ## Library: Tracks, Artists, Albums, Playlists (`2`–`5`)
 
 | Key | Action |
@@ -213,8 +220,11 @@ the active device:
   local playback stay as they were.
 - The app's volume slider is ignored on purpose: software volume would change
   the bits the DAC receives.
-- Autoplay suggestions added by the app can't be removed from qobit yet, and
-  Endless radio doesn't refill while Connect is active.
+- *Endless radio* (`Ctrl+P`) switches the Qobuz apps' **Autoplay** instead
+  (`[ ◈ AUTOPLAY ]`). When the last queued track starts with it on, qobit
+  lines up its own radio suggestions as the autoplay tracks, as the phone app
+  would; they show under an *Autoplay* rule in the Playback tab and can't be
+  removed or moved from qobit.
 
 When another device takes over, qobit keeps the queue as its own, paused. Only
 one qobit per computer can have Connect on. The transport bar shows

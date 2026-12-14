@@ -41,6 +41,7 @@ src/qobit/
 ├── qobuz/oauth.py       login link + redirect server + pasted-address LoginPrompt
 ├── qobuz/models.py      Track, Album, Artist, Playlist, StreamUrl
 ├── qobuz/suggestions.py SuggestionService: song radio and the DailyQ/WeeklyQ mixes
+├── qobuz/reporting.py   PlayReporter: plays reported to Qobuz (start, time listened)
 ├── qobuz/streams.py     StreamResolver: quality fallback, previews vs restrictions
 ├── audio/device.py      mpv devices + synthesized alsa/hw:CARD=…,DEV=… entries,
 │                        bit-perfect ones flagged and sorted first
@@ -250,6 +251,15 @@ from `SRVR_CTRL_LOOP_MODE_SET` (what every participant hears) as well as
 `app.connect_shuffle`/`connect_repeat`; the transport shows those while active
 and the user's settings stay untouched.
 
+**Autoplay under Connect** (`ServerQueue.autoplay_mode`, `app.connect_autoplay`,
+`[ ◈ AUTOPLAY ]`): the server never picks autoplay tracks, the controlling
+app does. `ConnectPlayContext._maybe_fill_autoplay` (after each mirror
+rebuild and mode change) loads qobit's radio suggestions with
+`CTRL_SRVR_AUTOPLAY_LOAD_TRACKS` when the last queued item plays with autoplay
+on, repeat off and nothing lined up, once per (queue major, item). The radio
+toggle sends `SET_AUTOPLAY_MODE` there. `QueueView` puts the last
+`app.autoplay_count` Up Next rows under an *Autoplay* rule.
+
 **Gapless** (`ui/gapless.py` `GaplessQueue` holds the state and logic, the app
 wires it as `app.gapless_queue` and supplies the `GaplessHost` members; local only; `app.gapless`, config `gapless`, default on,
 `--[no-]gapless`, palette, `[ ⇉ GAPLESS ]`, hidden under Connect). Late in a
@@ -272,6 +282,18 @@ queued (last track, unplayable, offline) = mpv exits and the natural-end path
 (`_advance_queue`) is unchanged; endless radio refills ~30 s early. Tests:
 `tests/test_gapless*.py` (`test_gapless_queue.py` needs no app); the e2e ones run a real mpv (`--ao=null`), skipped
 without it.
+
+**Play reporting** (`qobuz/reporting.py` `PlayReporter`, `app.reporter`; no
+Textual: `tests/test_reporting.py`; config `report_plays`, default on).
+`_begin_track` (local, gapless and Connect alike) calls `started` →
+`track/reportStreamingStart` once per track; `watch_playback_pos` ticks count
+listening (steps up to `MAX_STEP`; seeks and pauses don't);
+`watch_is_playing(False)` or the next start calls `ended`, queuing
+`{blob, start_stream, duration, …}` for `track/reportStreamingEndJson` (kept
+until Qobuz answers "success", at most `MAX_PENDING`). `blob` comes from
+`getFileUrl` (`StreamUrl.blob`); no blob or nothing listened, nothing
+reported. `on_unmount` flushes (3 s); logout `reset`s. conftest makes
+`QobuzClient.user_id`/`_post_report` raise: a test never reports a play.
 
 **Bit-perfect flags.** macOS: `--af-clr`, `--audio-pitch-correction=no`,
 `--audio-exclusive=yes`, `--load-scripts=no` (else the system mpv-mpris

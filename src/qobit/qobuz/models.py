@@ -18,6 +18,10 @@ class StreamUrl:
     # *every* requested quality, so a quality fallback never escapes it — and
     # playing it would silently break the bit-perfect FLAC guarantee.
     sample: bool = False
+    # Opaque play token from getFileUrl, sent back when the play is reported
+    # (qobuz/reporting.py). Not shown in reprs.
+    blob: str = field(default="", repr=False)
+    duration: float = 0.0  # seconds
 
     @classmethod
     def from_api(cls, data: dict) -> "StreamUrl":
@@ -34,6 +38,8 @@ class StreamUrl:
             sampling_rate=float(data.get("sampling_rate", 44.1)) * 1000,
             bit_depth=data.get("bit_depth"),
             sample=bool(data.get("sample", False)),
+            blob=str(data.get("blob") or ""),
+            duration=float(data.get("duration") or 0),
         )
 
     @property

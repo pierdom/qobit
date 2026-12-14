@@ -42,6 +42,7 @@ from ..config import (
     get_oauth_session,
     get_radio_mode,
     get_repeat,
+    get_report_plays,
     get_saved_theme,
     get_saved_volume,
     get_shuffle,
@@ -67,6 +68,7 @@ from ..library import Change, Library, LibraryError
 from ..lyrics import Lyrics
 from ..qobuz.client import AuthExpiredError, QobuzClient
 from ..qobuz.models import Album, Artist, NoStreamError, StreamUrl, Track
+from ..qobuz.reporting import PlayReporter
 from ..qobuz.streams import StreamResolver
 from ..qobuz.suggestions import SuggestionService
 from . import lyrics_controller
@@ -333,6 +335,7 @@ class QobitApp(App[None]):
     # (shown instead of the two above; the user's own settings stay as they are).
     connect_shuffle: reactive[bool] = reactive(False)
     connect_repeat: reactive[str] = reactive("off")
+    connect_autoplay: reactive[bool] = reactive(False)
     # Lyrics (see _lyrics_track_changed): on/off, what the lookup found for the
     # playing track ("idle", "off", "loading", "found", "instrumental", "none"
     # or "failed"), the line being sung, a counter widgets redraw on, and
@@ -405,6 +408,14 @@ class QobitApp(App[None]):
         self._client = QobuzClient()
         self.streams = StreamResolver(self._client)
         self.suggestions = SuggestionService(self._client)
+        from .. import __version__
+
+        self.reporter = PlayReporter(
+            self._client,
+            lambda coro: self.run_worker(coro, group="play_report"),
+            version=f"qobit-{__version__}",
+            enabled=get_report_plays,
+        )
         # Software volume is loaded here too (not just into the `volume` /
         # `software_volume_enabled` reactives in on_mount) so the very first
         # play() of the session already carries --volume, instead of racing
@@ -630,6 +641,7 @@ class QobitApp(App[None]):
             self._queue_save_timer.stop()
             self._queue_save_timer = None
         self.library.reset()
+        self.reporter.reset()
         self._client.clear_caches()
         _IMAGE_CACHE.clear()
         erase_account_data()
@@ -968,6 +980,14 @@ class QobitApp(App[None]):
         return self._timeline[self._cursor + 1 :] if self._cursor >= 0 else []
 
     @property
+    def autoplay_count(self) -> int:
+        """How many of the last Up Next tracks are Qobuz Connect autoplay
+        suggestions (0 in local playback)."""
+        if self._connect is not None and self._ctx is self._connect:
+            return self._connect.autoplay_count
+        return 0
+
+    @property
     def current_track(self) -> Track | None:
         """The timeline's track at the cursor. advance/jump move the cursor at
         once; ``now_playing`` changes only once the stream URL resolves."""
@@ -1262,6 +1282,13 @@ class QobitApp(App[None]):
         self._flash_status(f"Gapless {'on' if self.gapless else 'off'}")
 
     def action_toggle_radio_mode(self) -> None:
+        if self._connect is not None and self._ctx is self._connect:
+            # The server's autoplay: the apps' switch, and what keeps the
+            # queue going there (qobit fills it from its radio).
+            on = not self.connect_autoplay
+            self._connect.set_autoplay(on)
+            self._flash_status(f"Autoplay {'on' if on else 'off'} (Qobuz Connect)")
+            return
         self.radio_mode = not self.radio_mode
         set_radio_mode(self.radio_mode)
         self._flash_status(f"Endless radio {'on' if self.radio_mode else 'off'}")
@@ -1383,6 +1410,7 @@ class QobitApp(App[None]):
     def _begin_track(self, track: Track, stream: StreamUrl, gen: int, start: float = 0.0) -> None:
         """What a track starting means to the app: started by _play_stream, or
         reached by mpv on its own (a gapless move, step_to_next)."""
+        self.reporter.started(str(track.id), stream, start)
         self.now_playing = track
         self.now_playing_album = None
         self.now_playing_bio = ""
@@ -1443,7 +1471,9 @@ class QobitApp(App[None]):
         self._play_gen += 1
         self._begin_track(track, stream, self._play_gen)
 
-    def watch_playback_pos(self, _: float) -> None:
+    def watch_playback_pos(self, pos: float) -> None:
+        if self.is_playing and not self.is_paused:
+            self.reporter.tick(pos)
         self.gapless_queue.maybe_prefetch()
         self.lyrics_controller.update_line()
         self.lyrics_controller.maybe_prefetch()
@@ -1524,6 +1554,8 @@ class QobitApp(App[None]):
             self._media_keys.set_artwork(image)
 
     def watch_is_playing(self, playing: bool) -> None:
+        if not playing:  # stopped, or the queue ran out: the play is over
+            self.reporter.ended()
         self._media_keys.update(
             self.now_playing, playing, self.is_paused, self.playback_pos, self.playback_dur
         )
@@ -1681,6 +1713,9 @@ class QobitApp(App[None]):
         self._stop_connect()
         self._media_keys.close()
         self._player.stop()
+        self.reporter.ended(send=False)  # no new workers while closing
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self.reporter.flush(), 3)  # the last plays
         await self._client.close()
         await self.lyrics_controller.aclose()
         await close_client()

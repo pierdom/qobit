@@ -170,18 +170,25 @@ path, nothing to drift.
 
 ## Radio vs Connect autoplay
 
-Phase 3, not built yet. Two "keep playing" mechanisms can't both run:
+Built in phase 3 (verified live 2026-12-14). The server keeps an autoplay
+switch (`autoplay_mode` in `QUEUE_STATE`) but never picks the tracks: the
+controlling app loads them with `CTRL_SRVR_AUTOPLAY_LOAD_TRACKS`, and with no
+app open the queue just stops at its end. So qobit does what an app would:
 
-- While CONNECT-ACTIVE, qobit's `_advance_queue` refill is off. The server's
-  autoplay (`SRVR_CTRL_AUTOPLAY_TRACKS_LOADED`, then
-  `QUEUE_TRACKS_ADDED_FROM_AUTOPLAY` as they're consumed) is the source of
-  truth. Autoplay tracks show in Up Next after the queue, styled as a separate
-  section (a `SectionHeader` like History / Up Next).
-- `radio_mode` toggle → `CTRL_SRVR_SET_AUTOPLAY_MODE`, so the phone's autoplay
-  switch and qobit's stay in sync.
-- `_start_radio(seed)` still uses qobit's own `get_dynamic_suggestions`, then
-  sends the result as `QUEUE_ADD_TRACKS` (Connect only takes track ids, wherever
-  they came from).
+- While CONNECT-ACTIVE, qobit's `_advance_queue` refill is off; the server's
+  autoplay keeps the queue going. The renderer plays the autoplay tracks after
+  the queue, and the server turns each into a queue track as it starts
+  (`QUEUE_TRACKS_ADDED_FROM_AUTOPLAY`).
+- `ConnectPlayContext._maybe_fill_autoplay`: when the last queued item is
+  current, autoplay is on, repeat is off and no autoplay track is lined up,
+  qobit loads its own song-radio suggestions for that track (once per item).
+- The *Endless radio* toggle sends `CTRL_SRVR_SET_AUTOPLAY_MODE`, so the
+  apps' switch and qobit's are one; turning it off makes the server drop the
+  autoplay tracks.
+- Autoplay tracks show under their own *Autoplay* rule in the Playback tab
+  (`app.autoplay_count`); they stay read-only.
+- `R` (radio now) still replaces Up Next with qobit's suggestions as queue
+  tracks (`QUEUE_ADD_TRACKS`).
 
 ## Shuffle and repeat
 

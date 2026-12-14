@@ -241,7 +241,11 @@ class QueueView(Widget):
         # moved the rows back a moment later.
         now_playing = app.current_track or app.now_playing
         history = app.history  # a fresh list each time
-        queue = app.up_next
+        # Under Qobuz Connect the last Up Next tracks may be autoplay
+        # suggestions: they get their own rule.
+        upcoming = app.up_next
+        split = len(upcoming) - min(app.autoplay_count, len(upcoming))
+        queue, autoplay = upcoming[:split], upcoming[split:]
 
         # Where the user was: a row other than the playing one keeps the cursor
         # (a track ending shouldn't lose your place in Up Next); on the playing
@@ -293,6 +297,19 @@ class QueueView(Widget):
             )
             desired.append(header)
             for n, t in enumerate(queue, 1):
+                row = row_for(t)
+                row.configure("next", timeline_index=ti, number=n, favorite=str(t.id) in fav_ids)
+                desired.append(row)
+                ti += 1
+        if autoplay:
+            header = headers.get("Autoplay") or SectionHeader("Autoplay")
+            header.set_count(
+                len(autoplay),
+                spaced=bool(history or now_playing or queue),
+                total=total_time(autoplay),
+            )
+            desired.append(header)
+            for n, t in enumerate(autoplay, len(queue) + 1):
                 row = row_for(t)
                 row.configure("next", timeline_index=ti, number=n, favorite=str(t.id) in fav_ids)
                 desired.append(row)

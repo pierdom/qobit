@@ -210,6 +210,11 @@ def set_gapless(value: bool) -> None:
     save(cfg)
 
 
+def get_report_plays() -> bool:
+    """Tell Qobuz what was played, as its own players do (on by default)."""
+    return bool(load().get("report_plays", True))
+
+
 def get_shuffle() -> bool:
     """Shuffle: what is queued to play next is put in random order (off by
     default)."""

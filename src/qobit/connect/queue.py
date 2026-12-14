@@ -39,6 +39,10 @@ class ServerQueue:
         self.items: list[QueueItem] = []
         self.autoplay: list[QueueItem] = []
         self.shuffle: bool = False
+        # Autoplay on: when the queue runs out, the autoplay tracks play. The
+        # server never picks them itself (seen live): the controlling app
+        # loads them, and with none open qobit does.
+        self.autoplay_mode: bool = False
         self._shuffled: list[int] = []  # indexes into items, in play order
 
     # ── updates ───────────────────────────────────────────────────────────────
@@ -67,6 +71,7 @@ class ServerQueue:
         self.items = [QueueItem(t.queue_item_id, t.track_id) for t in msg.tracks]
         self.autoplay = [QueueItem(t.queue_item_id, t.track_id, True) for t in msg.autoplay_tracks]
         self.shuffle = msg.shuffle_mode
+        self.autoplay_mode = msg.autoplay_mode
         idx = list(msg.shuffled_track_indexes)
         valid = len(idx) == len(self.items) and sorted(idx) == list(range(len(self.items)))
         self._shuffled = idx if (self.shuffle and valid) else []

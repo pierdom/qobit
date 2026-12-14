@@ -15,6 +15,13 @@ workflow publishes to PyPI and creates the GitHub release from this entry.
   still moves on.
 - Under Qobuz Connect, `S` and `E` switch the shuffle and repeat the Qobuz apps
   show, and the transport shows the server's modes.
+- Qobuz Connect autoplay: *Endless radio* switches the apps' Autoplay, and when
+  the queue's last track starts qobit lines up its own radio suggestions as
+  the autoplay tracks, so playback carries on with no phone app open. They show
+  under an *Autoplay* rule in the Playback tab.
+- Plays are reported to Qobuz like its own players do (start, then the time
+  listened), locally and under Qobuz Connect. `"report_plays": false` in the
+  config turns it off.
 
 ### Fixed
 

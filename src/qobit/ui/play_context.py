@@ -234,6 +234,8 @@ class ConnectPlayContext:
         # When a move was sent and the mirror hasn't been rebuilt since: the
         # next move waits for it, or it would be computed from the old order.
         self._move_sent: float | None = None
+        # The (queue, item) autoplay was last filled for: once per track.
+        self._filled_for: tuple[int, int] | None = None
 
     @property
     def active(self) -> bool:
@@ -293,10 +295,52 @@ class ConnectPlayContext:
     def set_repeat(self, mode: str) -> None:
         self.renderer.set_loop(_LOOP_OF[mode])
 
+    def set_autoplay(self, on: bool) -> None:
+        self.renderer.set_autoplay(on)
+
     def modes_changed(self) -> None:
-        """The server's shuffle or repeat changed: the transport shows them."""
-        self.app.connect_shuffle = self.renderer.queue.shuffle
+        """The server's shuffle, repeat or autoplay changed: the transport
+        shows them."""
+        queue = self.renderer.queue
+        self.app.connect_shuffle = queue.shuffle
         self.app.connect_repeat = _REPEAT_OF.get(self.renderer.loop, "off")
+        self.app.connect_autoplay = queue.autoplay_mode
+        self._maybe_fill_autoplay()
+
+    @property
+    def autoplay_count(self) -> int:
+        """How many of the Up Next rows are autoplay tracks (always the last)."""
+        return sum(self._autoplay_rows[self.app._cursor + 1 :])
+
+    def _maybe_fill_autoplay(self) -> None:
+        """The last queued track is playing with autoplay on and nothing
+        lined up after it: load qobit's own radio suggestions as the
+        autoplay tracks, as an app controlling playback would (the server
+        picks none itself). Once per track; repeat keeps the queue going."""
+        app, r = self.app, self.renderer
+        cur = app._cursor
+        if (
+            not r.active
+            or not r.queue.autoplay_mode
+            or r.loop != LOOP_OFF
+            or cur < 0
+            or cur + 1 < len(app._timeline)
+        ):
+            return
+        key = (r.queue.version.major, r.item_id)
+        if key == self._filled_for:
+            return
+        self._filled_for = key
+        seed = app._timeline[cur]
+        app.run_worker(self._fill_autoplay(seed), group="connect_autoplay", exclusive=True)
+
+    async def _fill_autoplay(self, seed: Track) -> None:
+        try:
+            suggestions = await self.app._fetch_radio(seed)
+        except QobuzError:
+            return  # a worker that raises closes the app
+        if suggestions and self.renderer.active:
+            self.renderer.autoplay_load(self._ids(suggestions))
 
     def clear_queue(self) -> bool:
         ids = self._upcoming()
@@ -449,6 +493,7 @@ class ConnectPlayContext:
         )
         self._move_sent = None
         app.queue_version += 1
+        self._maybe_fill_autoplay()
 
     def queue_error(self, message: str) -> None:
         self.app._flash_status(f"Qobuz Connect refused the queue change: {clean(message)}")
