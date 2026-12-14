@@ -333,6 +333,7 @@ class QobitApp(App[None]):
     # (shown instead of the two above; the user's own settings stay as they are).
     connect_shuffle: reactive[bool] = reactive(False)
     connect_repeat: reactive[str] = reactive("off")
+    connect_autoplay: reactive[bool] = reactive(False)
     # Lyrics (see _lyrics_track_changed): on/off, what the lookup found for the
     # playing track ("idle", "off", "loading", "found", "instrumental", "none"
     # or "failed"), the line being sung, a counter widgets redraw on, and
@@ -968,6 +969,14 @@ class QobitApp(App[None]):
         return self._timeline[self._cursor + 1 :] if self._cursor >= 0 else []
 
     @property
+    def autoplay_count(self) -> int:
+        """How many of the last Up Next tracks are Qobuz Connect autoplay
+        suggestions (0 in local playback)."""
+        if self._connect is not None and self._ctx is self._connect:
+            return self._connect.autoplay_count
+        return 0
+
+    @property
     def current_track(self) -> Track | None:
         """The timeline's track at the cursor. advance/jump move the cursor at
         once; ``now_playing`` changes only once the stream URL resolves."""
@@ -1262,6 +1271,13 @@ class QobitApp(App[None]):
         self._flash_status(f"Gapless {'on' if self.gapless else 'off'}")
 
     def action_toggle_radio_mode(self) -> None:
+        if self._connect is not None and self._ctx is self._connect:
+            # The server's autoplay: the apps' switch, and what keeps the
+            # queue going there (qobit fills it from its radio).
+            on = not self.connect_autoplay
+            self._connect.set_autoplay(on)
+            self._flash_status(f"Autoplay {'on' if on else 'off'} (Qobuz Connect)")
+            return
         self.radio_mode = not self.radio_mode
         set_radio_mode(self.radio_mode)
         self._flash_status(f"Endless radio {'on' if self.radio_mode else 'off'}")

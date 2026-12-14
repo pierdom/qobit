@@ -83,6 +83,8 @@ _ECHOES = {
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_TRACKS_REORDERED: "srvr_ctrl_queue_tracks_reordered",
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_CLEARED: "srvr_ctrl_queue_cleared",
     qp.MESSAGE_TYPE_SRVR_CTRL_SHUFFLE_MODE_SET: "srvr_ctrl_shuffle_mode_set",
+    qp.MESSAGE_TYPE_SRVR_CTRL_AUTOPLAY_MODE_SET: "srvr_ctrl_autoplay_mode_set",
+    qp.MESSAGE_TYPE_SRVR_CTRL_AUTOPLAY_TRACKS_LOADED: "srvr_ctrl_autoplay_tracks_loaded",
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_ERROR_MESSAGE: "srvr_ctrl_queue_error_message",
 }
 # An unanswered command stops blocking the line after this long.
@@ -110,7 +112,8 @@ class PlayerPort(Protocol):
         """The server refused a queue command (the mirror is re-synced)."""
 
     def modes_changed(self) -> None:
-        """Shuffle (``queue.shuffle``) or repeat (``loop``) may have changed."""
+        """Shuffle, autoplay (``queue.shuffle``, ``queue.autoplay_mode``) or
+        repeat (``loop``) may have changed."""
 
 
 class ConnectRenderer:
@@ -449,6 +452,34 @@ class ConnectRenderer:
             )
 
         self._enqueue(build)
+
+    def set_autoplay(self, on: bool) -> None:
+        """Turn the server's autoplay on or off (the apps' switch)."""
+        self._enqueue(
+            lambda action: qp.QConnectMessage(
+                message_type=qp.MESSAGE_TYPE_CTRL_SRVR_SET_AUTOPLAY_MODE,
+                ctrl_srvr_set_autoplay_mode=qp.CtrlSrvrSetAutoplayMode(
+                    queue_version_ref=self.queue.version, action_uuid=action, autoplay_mode=on
+                ),
+            )
+        )
+
+    def autoplay_load(self, track_ids: list[int]) -> None:
+        """Offer ``track_ids`` as the autoplay tracks: they play once the
+        queue runs out, each becoming a queue track as it starts."""
+        if not track_ids:
+            return
+        self._enqueue(
+            lambda action: qp.QConnectMessage(
+                message_type=qp.MESSAGE_TYPE_CTRL_SRVR_AUTOPLAY_LOAD_TRACKS,
+                ctrl_srvr_autoplay_load_tracks=qp.CtrlSrvrAutoplayLoadTracks(
+                    queue_version_ref=self.queue.version,
+                    action_uuid=action,
+                    track_ids=track_ids,
+                    context_uuid=uuid.uuid4().bytes,
+                ),
+            )
+        )
 
     def set_loop(self, mode: int) -> None:
         """Set the server's repeat mode. Not a queue command (no version, no

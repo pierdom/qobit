@@ -275,7 +275,7 @@ class TransportBar(Widget):
         self.watch(app, "radio_mode", self._on_radio_mode, init=True)
         self.watch(app, "connect_state", self._on_radio_mode, init=True)
         self.watch(app, "gapless", self._on_radio_mode, init=True)
-        for name in ("shuffle", "repeat", "connect_shuffle", "connect_repeat"):
+        for name in ("shuffle", "repeat", "connect_shuffle", "connect_repeat", "connect_autoplay"):
             self.watch(app, name, self._on_radio_mode, init=True)
         self.watch(app, "volume", self._on_volume, init=True)
         self.watch(app, "software_volume_enabled", self._on_volume, init=True)
@@ -287,12 +287,11 @@ class TransportBar(Widget):
         # screen reads like a console status line, not a sentence.
         app = qapp(self)
         tags = []
-        # While Connect-active the queue is the server's, so qobit's own radio
-        # refill is dormant — don't advertise it.
-        if app.radio_mode and app.connect_state != "active":
-            tags.append("[ ◈ RADIO ]")
+        # Under Connect the server's modes, not the local settings: its
+        # autoplay (which qobit keeps filled) stands for endless radio.
         connect_active = app.connect_state == "active"
-        # Under Connect the server's modes, not the local settings.
+        if app.connect_autoplay if connect_active else app.radio_mode:
+            tags.append("[ ◈ AUTOPLAY ]" if connect_active else "[ ◈ RADIO ]")
         if app.connect_shuffle if connect_active else app.shuffle:
             tags.append("[ ⤮ SHUFFLE ]")
         repeat = app.connect_repeat if connect_active else app.repeat

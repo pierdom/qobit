@@ -63,7 +63,9 @@ def gapless(ui_app, monkeypatch):
 
 def _connect() -> SimpleNamespace:
     """Qobuz Connect, active (and stoppable when the app exits)."""
-    return SimpleNamespace(active=True, session=SimpleNamespace(stop=lambda: None))
+    return SimpleNamespace(
+        active=True, autoplay_count=0, session=SimpleNamespace(stop=lambda: None)
+    )
 
 
 def _run(body):

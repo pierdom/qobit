@@ -715,3 +715,36 @@ def test_set_loop_is_sent_as_is():
     _activate(r)
     r.set_loop(LOOP_ALL)
     assert sent[-1].ctrl_srvr_set_loop_mode.loop_mode == LOOP_ALL
+
+
+# ── autoplay (phase 3) ───────────────────────────────────────────────────────
+
+
+def test_autoplay_mode_comes_with_the_queue_state():
+    r, port, _ = _make()
+    _activate(r)
+    calls = port.modes_calls
+    asyncio.run(r.handle(_msg(srvr_ctrl_queue_state=_state([100, 101], autoplay_mode=True))))
+    assert r.queue.autoplay_mode is True and port.modes_calls > calls
+
+
+def test_autoplay_switch_and_load_are_queue_commands():
+    """Seen live: the server loads no autoplay tracks itself; the controlling
+    app does (CTRL_SRVR_AUTOPLAY_LOAD_TRACKS), and each echo has the action id."""
+    r, _, sent = _make()
+    _activate(r)
+    r.set_autoplay(True)
+    on = sent[-1].ctrl_srvr_set_autoplay_mode
+    assert on.autoplay_mode is True
+    echo = qp.SrvrCtrlAutoplayModeSet(action_uuid=on.action_uuid, autoplay_mode=True)
+    asyncio.run(r.handle(_msg(srvr_ctrl_autoplay_mode_set=echo)))
+    assert r._in_flight is None
+    r.autoplay_load([7, 8])
+    load = sent[-1].ctrl_srvr_autoplay_load_tracks
+    assert list(load.track_ids) == [7, 8] and load.context_uuid
+    loaded = qp.SrvrCtrlAutoplayTracksLoaded(action_uuid=load.action_uuid)
+    asyncio.run(r.handle(_msg(srvr_ctrl_autoplay_tracks_loaded=loaded)))
+    assert r._in_flight is None
+    before = len(sent)
+    r.autoplay_load([])  # nothing to offer: nothing sent
+    assert len(sent) == before

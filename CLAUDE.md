@@ -250,6 +250,15 @@ from `SRVR_CTRL_LOOP_MODE_SET` (what every participant hears) as well as
 `app.connect_shuffle`/`connect_repeat`; the transport shows those while active
 and the user's settings stay untouched.
 
+**Autoplay under Connect** (`ServerQueue.autoplay_mode`, `app.connect_autoplay`,
+`[ ◈ AUTOPLAY ]`): the server never picks autoplay tracks, the controlling
+app does. `ConnectPlayContext._maybe_fill_autoplay` (after each mirror
+rebuild and mode change) loads qobit's radio suggestions with
+`CTRL_SRVR_AUTOPLAY_LOAD_TRACKS` when the last queued item plays with autoplay
+on, repeat off and nothing lined up, once per (queue major, item). The radio
+toggle sends `SET_AUTOPLAY_MODE` there. `QueueView` puts the last
+`app.autoplay_count` Up Next rows under an *Autoplay* rule.
+
 **Gapless** (`ui/gapless.py` `GaplessQueue` holds the state and logic, the app
 wires it as `app.gapless_queue` and supplies the `GaplessHost` members; local only; `app.gapless`, config `gapless`, default on,
 `--[no-]gapless`, palette, `[ ⇉ GAPLESS ]`, hidden under Connect). Late in a

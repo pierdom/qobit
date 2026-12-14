@@ -213,8 +213,11 @@ the active device:
   local playback stay as they were.
 - The app's volume slider is ignored on purpose: software volume would change
   the bits the DAC receives.
-- Autoplay suggestions added by the app can't be removed from qobit yet, and
-  Endless radio doesn't refill while Connect is active.
+- *Endless radio* (`Ctrl+P`) switches the Qobuz apps' **Autoplay** instead
+  (`[ ◈ AUTOPLAY ]`). When the last queued track starts with it on, qobit
+  lines up its own radio suggestions as the autoplay tracks, as the phone app
+  would; they show under an *Autoplay* rule in the Playback tab and can't be
+  removed or moved from qobit.
 
 When another device takes over, qobit keeps the queue as its own, paused. Only
 one qobit per computer can have Connect on. The transport bar shows
