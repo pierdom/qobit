@@ -59,8 +59,8 @@ after a session expires, the previous account's data is erased the same way.
 | `Ctrl+P` | Command palette: theme, transparent background, Endless radio, Shuffle, Lyrics, Gapless playback, Qobuz Connect, software volume |
 | `q` | Quit |
 
-Albums, artists and playlists you open from Search, `g`, `i` or Similar
-artists open as a page on top of the tab. The tab bar stays visible (the tab
+Albums, artists and playlists you open from Search, `g`, `i`, Similar
+artists or a click on a name open as a page on top of the tab. The tab bar stays visible (the tab
 you came from is lit) and a trail under it shows where you are, e.g.
 `Search › Mogwai › Mr. Beast`: click a name to go back there. `1`–`7`, or a
 click on a tab, closes the pages and switches tab.
@@ -102,7 +102,8 @@ for every other list.
 
 The **right** side is the **Now Playing** panel: cover art, title and artist,
 `album · year`, `genre · label`, the stream's resolution (`[ 24-BIT · 96 kHz ]`), and the artist's
-biography (scroll with the mouse wheel). Below ~100 columns the panel is hidden
+biography (scroll with the mouse wheel). Click the artist or the album to open
+its page; on an album page, click the artist. Below ~100 columns the panel is hidden
 and the timeline takes the full width; on a short terminal the cover shrinks,
 and hides when there's no room, so the text always shows.
 

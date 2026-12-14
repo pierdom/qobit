@@ -37,6 +37,26 @@ def markup_escape(text: str) -> str:
     return text.rstrip("\\").replace("[", "\\[")
 
 
+def link(text: str, action: str) -> str:
+    """Markup for ``text`` that runs ``action`` when clicked. Use an ``app.``
+    action: Textual doesn't bubble link actions, so a bare name only reaches
+    the Label. Give the label ``link_css`` for the look."""
+    return f"[@click={action}]{markup_escape(text)}[/]" if text else ""
+
+
+def link_css(selector: str, color: str, hover: str) -> str:
+    """CSS for the links in ``selector``'s labels: the label's own colour,
+    underlined under the mouse. No fill: Textual's default hover paints a
+    background, and the page has none (see "Backgrounds" in CLAUDE.md)."""
+    return f"""
+{selector} {{
+    link-color: {color}; link-style: none; link-background: transparent;
+    link-color-hover: {hover}; link-style-hover: underline;
+    link-background-hover: transparent;
+}}
+"""
+
+
 def within(widget: DOMNode | None, css_class: str) -> bool:
     """Whether ``widget`` (e.g. a click's) is, or sits inside, a widget with
     ``css_class``."""
@@ -111,7 +131,7 @@ DETAIL_HEADER_CSS = """
 .detail-header.-no-art .detail-art { display: none; }
 .detail-header.-no-art .detail-sub { margin-top: 0; }
 .detail-header.-no-art .detail-meta { overflow-y: hidden; }
-"""
+""" + link_css(".detail-sub", "$qobit-muted", "$qobit-accent-text")
 
 
 def status_line(text: str, *, error: bool = False, id: str | None = None):  # -> Label
