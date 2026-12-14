@@ -153,6 +153,13 @@ transport title shows `[ ⤮ SHUFFLE ]`.
 anything); *one* plays the track again when it ends, while the next key still
 moves on. The transport shows `[ ↻ REPEAT ]` or `[ ↻ REPEAT ONE ]`.
 
+**Plays are reported to Qobuz**, as its own players do, so they count for the
+artists and in your account: when a track starts, and when it ends, with the
+time you listened (seeks and pauses not counted). Plays Qobuz can't be told
+about yet wait in memory until the next try; quitting sends what is left.
+Under Qobuz Connect the same happens while qobit plays. To turn it off, set
+`"report_plays": false` in `~/.config/qobit/config.json`.
+
 ## Library: Tracks, Artists, Albums, Playlists (`2`–`5`)
 
 | Key | Action |

@@ -125,6 +125,7 @@ class QobuzClient:
         # Who logged in, from the login response: {"name", "plan"} (either may
         # be ""). Saved with the session for `qobit auth status`.
         self.account: dict[str, str] | None = None
+        self._user_id: int | None = None
         # Session-scoped LRU caches — avoids re-fetching the same album/artist
         # detail when the user navigates back to an already-visited page. Bounded
         # to prevent unbounded growth in very long sessions.
@@ -214,6 +215,7 @@ class QobuzClient:
 
     def clear_caches(self) -> None:
         """Drop the session caches (logout: nothing of the account kept)."""
+        self._user_id = None
         self._album_cache.clear()
         self._artist_detail_cache.clear()
         self._artist_page_cache.clear()
@@ -463,6 +465,33 @@ class QobuzClient:
                 last_error = e
 
         raise last_error or QobuzError("No valid app_secret found for streaming")
+
+    # --- play reporting (what the official players send; qobuz/reporting.py) ---
+
+    async def user_id(self) -> int:
+        """The account's numeric id (``user/get``), asked once per session."""
+        if self._user_id is None:
+            self._user_id = int((await self._get("user/get"))["id"])
+        return self._user_id
+
+    async def _post_report(self, endpoint: str, **kwargs: Any) -> dict:
+        if not self._app_id:
+            raise QobuzError("Not logged in to Qobuz")
+        headers = {"X-App-Id": self._app_id, **self._auth_headers()}
+        r = await self._send("POST", API_BASE + endpoint, headers=headers, **kwargs)
+        self._raise_for_status(r)
+        return _json(r)
+
+    async def report_streaming_start(self, events: list[dict]) -> None:
+        """A track started: ``[{track_id, date, user_id, format_id}]``."""
+        await self._post_report("track/reportStreamingStart", data={"events": json.dumps(events)})
+
+    async def report_streaming_end(self, events: list[dict], version: str) -> bool:
+        """Plays that ended (``blob``, ``start_stream``, ``duration`` listened,
+        …). True when Qobuz took them."""
+        body = {"events": events, "renderer_context": {"software_version": version}}
+        data = await self._post_report("track/reportStreamingEndJson", json=body)
+        return data.get("status") == "success"
 
     async def create_connect_token(self) -> tuple[str, str]:
         """Mint a Qobuz Connect socket token: ``(endpoint, jwt)``. One token

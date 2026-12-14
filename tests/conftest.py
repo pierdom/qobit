@@ -16,6 +16,7 @@ import qobit.ui.app as app_module
 from qobit import config, library_cache, store
 from qobit.lyrics import LyricsService
 from qobit.lyrics import cache as lyrics_cache
+from qobit.qobuz.client import QobuzClient, QobuzError
 from qobit.ui import _images
 from qobit.ui.widgets import art as art_module
 
@@ -61,6 +62,10 @@ def fake_keyring(monkeypatch):
     return kr
 
 
+async def _no_report(*args, **kwargs):
+    raise QobuzError("tests never report plays")
+
+
 @pytest.fixture(autouse=True)
 def isolated_filesystem_state(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
@@ -74,6 +79,9 @@ def isolated_filesystem_state(tmp_path, monkeypatch):
     # No test reaches a lyrics service: the app's default one asks nobody
     # (tests of the lookups pass their own providers).
     monkeypatch.setattr(LyricsService, "default", classmethod(lambda cls: cls([])))
+    # Nor reports a play to Qobuz (tests of the reporter pass a fake client).
+    monkeypatch.setattr(QobuzClient, "user_id", _no_report)
+    monkeypatch.setattr(QobuzClient, "_post_report", _no_report)
     # A developer's real shell may export these for CLI convenience (the
     # README documents QOBUZ_AUDIO_DEVICE as a valid override); without
     # clearing them, "nothing configured" tests would pass or fail depending
@@ -132,6 +140,14 @@ class StubClient:
 
     async def aclose(self):
         pass
+
+    user_id = _no_report  # play reporting: never reaches Qobuz
+
+    async def report_streaming_start(self, events):
+        raise QobuzError("tests never report plays")
+
+    async def report_streaming_end(self, events, version):
+        raise QobuzError("tests never report plays")
 
     async def get_all_favorite_tracks(self):
         return []

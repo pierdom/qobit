@@ -44,6 +44,7 @@ of the app, `screens/`, `qobuz/`, `config` or the state modules there.
 | mpv process, stop generation | `audio/player.py` `MpvPlayer` | `audio/watch.py` `PlayerWatch` (one poll tick: position, pause, moved on, natural end vs stop); the app's poll thread applies it |
 | Radio and mix suggestions | `qobuz/suggestions.py` `SuggestionService` (`app.suggestions`) | `app._fetch_radio`, `app.generate_mix` (they supply history and favourites) |
 | Stream URL resolution and the quality memory | `qobuz/streams.py` `StreamResolver` (`app.streams`) | `_play_stream`, gapless prefetch |
+| Play reporting to Qobuz | `qobuz/reporting.py` `PlayReporter` (`app.reporter`) | `_begin_track` (start), the position and `is_playing` watchers, `on_unmount` |
 | The track queued in mpv behind the playing one, prefetch state | `gapless.py` `GaplessQueue` (`app.gapless_queue`) | the app (`watch_queue_version`, `_play_stream`, the poll) |
 | Lyrics, offset, lookup/retry/prefetch state | `lyrics_controller.py` | widgets via `app.lyrics`, `lyrics_offset`; reactives `lyrics_status/line/version` stay on the app |
 | Favourites, followed artists, playlists | `library.py` `Library` (`app.library`): loading, toggling, background refresh; disk copy in `library_cache` | screens via `app.library.tracks`, `track_ids`, `albums`, `artists`, `playlists` |
