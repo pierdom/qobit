@@ -47,6 +47,7 @@ after a session expires, the previous account's data is erased the same way.
 | `f` | Favourite / unfavourite the highlighted track |
 | `R` | Song radio from the current track |
 | `S` | Shuffle on/off |
+| `E` | Repeat: off → all → one |
 | `p` | In a track list (favourites, search, album, playlist, mix): put the cursor on the playing track |
 | `l` `L` | Lyrics: `l` swaps the Playback panel between lyrics and Now Playing where they don't fit together, `L` opens them full screen |
 | `,` `.` `x` | While lyrics show: shift their timing 0.5 s earlier / later; remove wrong lyrics |
@@ -56,7 +57,7 @@ after a session expires, the previous account's data is erased the same way.
 | `Home` / `End` | First / last item |
 | `Escape` | Back one level: close an album inside an artist page, then the page; close a detail view; or clear the filter (the footer shows `esc Back` when there's somewhere to go back to). Otherwise focus the tab bar |
 | `-` / `=` | Software volume down / up, only once it's turned on from `Ctrl+P` (they appear in the footer then) |
-| `Ctrl+P` | Command palette: theme, transparent background, Endless radio, Shuffle, Lyrics, Gapless playback, Qobuz Connect, software volume |
+| `Ctrl+P` | Command palette: theme, transparent background, Endless radio, Shuffle, Repeat, Lyrics, Gapless playback, Qobuz Connect, software volume |
 | `q` | Quit |
 
 Albums, artists and playlists you open from Search, `g`, `i`, Similar
@@ -145,7 +146,12 @@ Up Next in random order. A track you start from a list plays first and the
 rest is shuffled; *Add to queue* lands at a random place, *Play next* stays
 next. Up Next shows the real order and Previous goes back through what
 played. Turning it off stops shuffling and leaves the queue as it is. The
-transport title shows `[ ⤮ SHUFFLE ]`. Not available under Qobuz Connect.
+transport title shows `[ ⤮ SHUFFLE ]`.
+
+**Repeat** (`E`, or `Ctrl+P` → *Repeat*) goes off → all → one, and is saved.
+*All* starts the list over when it runs out (before Endless radio would add
+anything); *one* plays the track again when it ends, while the next key still
+moves on. The transport shows `[ ↻ REPEAT ]` or `[ ↻ REPEAT ONE ]`.
 
 ## Library: Tracks, Artists, Albums, Playlists (`2`–`5`)
 
@@ -202,6 +208,9 @@ the active device:
 - The same actions work in qobit (transport keys, selecting a row, playing from
   the library, play next, add, remove, clear, song radio). Changes show up in
   the app within about a second.
+- `S` and `E` switch the shuffle and repeat that the app shows too, and a
+  change made in the app shows in qobit's transport. Your own settings for
+  local playback stay as they were.
 - The app's volume slider is ignored on purpose: software volume would change
   the bits the DAC receives.
 - Autoplay suggestions added by the app can't be removed from qobit yet, and

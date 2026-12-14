@@ -327,7 +327,7 @@ def test_a_restricted_track_is_skipped_like_a_preview(app, monkeypatch):
     cursor ("No stream available"); it's skipped instead."""
     _all_restricted(app, monkeypatch)
     advanced = []
-    monkeypatch.setattr(app, "_advance_queue", lambda: advanced.append(True))
+    monkeypatch.setattr(app, "_advance_queue", lambda *_: advanced.append(True))
     flashes = []
     monkeypatch.setattr(app, "_flash_status", flashes.append)
     app._timeline = [_track("1"), _track("42"), _track("3")]
@@ -340,7 +340,7 @@ def test_a_restricted_track_is_skipped_like_a_preview(app, monkeypatch):
 def test_a_restricted_last_track_stops(app, monkeypatch):
     player = _all_restricted(app, monkeypatch)
     player.running = True  # the previous song
-    monkeypatch.setattr(app, "_advance_queue", lambda: pytest.fail("nothing to skip to"))
+    monkeypatch.setattr(app, "_advance_queue", lambda *_: pytest.fail("nothing to skip to"))
     monkeypatch.setattr(app, "_flash_status", lambda _m: None)
     app._timeline = [_track("1"), _track("42")]
     app._cursor = 1

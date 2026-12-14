@@ -7,6 +7,20 @@ Releasing: bump `version` in `pyproject.toml` (the only place it lives), add
 an entry here, `uv lock`, commit, then push the tag `vX.Y.Z`: the release
 workflow publishes to PyPI and creates the GitHub release from this entry.
 
+## [Unreleased]
+
+### Added
+
+- Repeat (`E`): off, all, one. *One* replays the track at its end; the next key
+  still moves on.
+- Under Qobuz Connect, `S` and `E` switch the shuffle and repeat the Qobuz apps
+  show, and the transport shows the server's modes.
+
+### Fixed
+
+- Under Qobuz Connect, the next key replayed the track while the app had
+  repeat-one on, and a repeat change made in an app wasn't always followed.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added

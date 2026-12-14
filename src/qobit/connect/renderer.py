@@ -27,6 +27,7 @@ tests) and sends through a ``send`` callable.
 from __future__ import annotations
 
 import logging
+import random
 import time
 import uuid
 from collections import deque
@@ -34,7 +35,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .proto import qconnect_pb2 as qp
-from .queue import LOOP_OFF, QueueItem, ServerQueue
+from .queue import LOOP_ALL, LOOP_OFF, LOOP_ONE, QueueItem, ServerQueue
 from .wire import now_ms
 
 log = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ _ECHOES = {
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_TRACKS_REMOVED: "srvr_ctrl_queue_tracks_removed",
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_TRACKS_REORDERED: "srvr_ctrl_queue_tracks_reordered",
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_CLEARED: "srvr_ctrl_queue_cleared",
+    qp.MESSAGE_TYPE_SRVR_CTRL_SHUFFLE_MODE_SET: "srvr_ctrl_shuffle_mode_set",
     qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_ERROR_MESSAGE: "srvr_ctrl_queue_error_message",
 }
 # An unanswered command stops blocking the line after this long.
@@ -106,6 +108,9 @@ class PlayerPort(Protocol):
     def active_changed(self, active: bool) -> None: ...
     def queue_error(self, message: str) -> None:
         """The server refused a queue command (the mirror is re-synced)."""
+
+    def modes_changed(self) -> None:
+        """Shuffle (``queue.shuffle``) or repeat (``loop``) may have changed."""
 
 
 class ConnectRenderer:
@@ -159,10 +164,15 @@ class ConnectRenderer:
         elif t == qp.MESSAGE_TYPE_SRVR_CTRL_QUEUE_STATE:
             self.queue.set_state(m.srvr_ctrl_queue_state)
             await self.port.queue_changed(self.queue, self.item_id)
+            self.port.modes_changed()
         elif t in _RESYNC_ON:
             self.ask_queue_state()
         elif t == qp.MESSAGE_TYPE_SRVR_RNDR_SET_LOOP_MODE:
-            self.loop = m.srvr_rndr_set_loop_mode.loop_mode
+            self._set_loop(m.srvr_rndr_set_loop_mode.loop_mode)
+        elif t == qp.MESSAGE_TYPE_SRVR_CTRL_LOOP_MODE_SET:
+            # What every participant hears when any app (or qobit) sets it;
+            # also sent after each QUEUE_STATE (seen live).
+            self._set_loop(m.srvr_ctrl_loop_mode_set.loop_mode)
         elif t == qp.MESSAGE_TYPE_SRVR_RNDR_SET_MAX_AUDIO_QUALITY:
             q = m.srvr_rndr_set_max_audio_quality.max_audio_quality
             self._send(
@@ -175,6 +185,12 @@ class ConnectRenderer:
             )
         # SET_VOLUME / MUTE_VOLUME: deliberately ignored — we advertise
         # VOLUME_REMOTE_CONTROL_NOT_ALLOWED (bit-perfect).
+
+    def _set_loop(self, mode: int) -> None:
+        if mode != self.loop:
+            self.loop = mode
+            self.port.modes_changed()
+            self.report()  # the next item depends on it
 
     async def _set_active(self, active: bool) -> None:
         self.active = active
@@ -237,6 +253,7 @@ class ConnectRenderer:
             # Verified: the app sends nothing else — we start it ourselves.
             await self._go(start_item, 0.0, PLAYING)
         await self.port.queue_changed(self.queue, self.item_id)
+        self.port.modes_changed()
         if self.queue.shuffle:
             self.ask_queue_state()  # the shuffle order only comes with a snapshot
 
@@ -261,10 +278,13 @@ class ConnectRenderer:
         if item is not None:
             await self._go(item, 0.0, PLAYING)
 
-    async def track_ended(self) -> None:
-        """Natural end (or an unplayable track): advance like a real renderer."""
+    async def track_ended(self, natural: bool = True) -> None:
+        """Natural end (or an unplayable track): advance like a real renderer.
+        ``natural=False`` is a skip (next key): repeat-one moves on too, and
+        wraps like repeat-all."""
         self._loaded = False
-        nxt = self.queue.next_after(self.item_id, self.loop) or self._hint
+        loop = LOOP_ALL if not natural and self.loop == LOOP_ONE else self.loop
+        nxt = self.queue.next_after(self.item_id, loop) or self._hint
         self._hint = None
         if nxt is None:
             self.state = STOPPED
@@ -409,6 +429,36 @@ class ConnectRenderer:
             )
 
         self._enqueue(build)
+
+    def set_shuffle(self, on: bool) -> None:
+        """Turn the server's shuffle on or off. On needs a seed (the server
+        refuses without one: "shuffleSeed is undefined"); the playing item is
+        the pivot, so it stays current and the rest is shuffled after it."""
+
+        def build(action: bytes) -> qp.QConnectMessage:
+            cmd = qp.CtrlSrvrSetShuffleMode(
+                queue_version_ref=self.queue.version, action_uuid=action, shuffle_mode=on
+            )
+            if on:
+                cmd.shuffle_seed = random.getrandbits(32)
+                if self.item_id >= 0:
+                    cmd.shuffle_pivot_queue_item_id = self.item_id
+            return qp.QConnectMessage(
+                message_type=qp.MESSAGE_TYPE_CTRL_SRVR_SET_SHUFFLE_MODE,
+                ctrl_srvr_set_shuffle_mode=cmd,
+            )
+
+        self._enqueue(build)
+
+    def set_loop(self, mode: int) -> None:
+        """Set the server's repeat mode. Not a queue command (no version, no
+        action id): the server answers every participant with LOOP_MODE_SET."""
+        self._send(
+            qp.QConnectMessage(
+                message_type=qp.MESSAGE_TYPE_CTRL_SRVR_SET_LOOP_MODE,
+                ctrl_srvr_set_loop_mode=qp.CtrlSrvrSetLoopMode(loop_mode=mode),
+            )
+        )
 
     def queue_replace_upcoming(self, track_ids: list[int]) -> None:
         """Swap everything after the current item for ``track_ids`` (song

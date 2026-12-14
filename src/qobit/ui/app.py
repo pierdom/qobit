@@ -30,6 +30,7 @@ from ..audio.player import MpvPlayer
 from ..audio.verify import Signal, check_signal
 from ..audio.watch import PlayerWatch
 from ..config import (
+    REPEAT_MODES,
     get_account,
     get_animations,
     get_audio_device,
@@ -40,6 +41,7 @@ from ..config import (
     get_lyrics_panel,
     get_oauth_session,
     get_radio_mode,
+    get_repeat,
     get_saved_theme,
     get_saved_volume,
     get_shuffle,
@@ -52,6 +54,7 @@ from ..config import (
     set_lyrics,
     set_lyrics_panel,
     set_radio_mode,
+    set_repeat,
     set_saved_theme,
     set_saved_volume,
     set_shuffle,
@@ -190,6 +193,13 @@ class QobitCommands(Provider):
                 "random",
             ),
             (
+                f"Repeat: {app.repeat} (E)",
+                app.action_cycle_repeat,
+                "Repeat off, all (the list starts over) or one (the track plays again; "
+                "the next key still moves on)",
+                "loop again",
+            ),
+            (
                 f"Lyrics: turn {'off' if app.lyrics_enabled else 'on'}",
                 app.action_toggle_lyrics,
                 "Show the lyrics of the playing track (l). Each lookup sends its artist, "
@@ -266,6 +276,7 @@ class QobitApp(App[None]):
         Binding("l", "lyrics", "Lyrics"),
         Binding("R", "start_radio", "Radio"),
         Binding("S", "toggle_shuffle", "Shuffle"),
+        Binding("E", "cycle_repeat", "Repeat"),
         Binding("[", "seek_back", "◀10s"),
         Binding("]", "seek_fwd", "10s▶"),
         Binding("p", "go_to_playing", "Playing"),
@@ -317,6 +328,11 @@ class QobitApp(App[None]):
     radio_mode: reactive[bool] = reactive(False)
     gapless: reactive[bool] = reactive(True)
     shuffle: reactive[bool] = reactive(False)
+    repeat: reactive[str] = reactive("off")  # config.REPEAT_MODES
+    # The server's shuffle and repeat while qobit plays via Qobuz Connect
+    # (shown instead of the two above; the user's own settings stay as they are).
+    connect_shuffle: reactive[bool] = reactive(False)
+    connect_repeat: reactive[str] = reactive("off")
     # Lyrics (see _lyrics_track_changed): on/off, what the lookup found for the
     # playing track ("idle", "off", "loading", "found", "instrumental", "none"
     # or "failed"), the line being sung, a counter widgets redraw on, and
@@ -364,6 +380,7 @@ class QobitApp(App[None]):
         super().__init__()
         self.gapless = get_gapless() if gapless is None else gapless
         self.shuffle = get_shuffle() if shuffle is None else shuffle
+        self.repeat = get_repeat()
         self.lyrics_enabled = get_lyrics() if lyrics is None else lyrics
         self.lyrics_panel = get_lyrics_panel()
         self._image_setting = images or get_image_mode()
@@ -458,7 +475,7 @@ class QobitApp(App[None]):
         self._queue_save_timer: Timer | None = None
         self._media_keys = MediaKeys(
             on_play_pause=lambda: self.call_from_thread(self.action_pause),
-            on_next=lambda: self.call_from_thread(self._advance_queue),
+            on_next=lambda: self.call_from_thread(self._advance_queue, False),
             on_previous=lambda: self.call_from_thread(self.action_previous),
         )
         app_id, token, secrets = get_oauth_session()
@@ -742,8 +759,6 @@ class QobitApp(App[None]):
             return self._lyrics_visible() and self.lyrics is not None and self.lyrics.synced
         if action == "lyrics_reject":
             return self._lyrics_visible() and self.lyrics_status == "found"
-        if action == "toggle_shuffle":
-            return self._ctx is self._local_ctx  # under Connect the server owns the order
         if action == "go_to_playing":
             return self._playing_host() is not None
         return True
@@ -1040,9 +1055,11 @@ class QobitApp(App[None]):
         return self._local_ctx
 
     @work
-    async def _advance_queue(self) -> None:
+    async def _advance_queue(self, natural: bool = True) -> None:
+        """The next track: at the natural end of one, or a skip (``natural``
+        False: the next key, an unplayable track), where repeat-one moves on."""
         async with self._advance_lock:
-            await self._ctx.advance()
+            await self._ctx.advance(natural)
 
     # ── song radio (dynamic/suggest) ─────────────────────────────────────────
 
@@ -1211,14 +1228,31 @@ class QobitApp(App[None]):
         self.lyrics_controller.reject()
 
     def action_toggle_shuffle(self) -> None:
-        if self._ctx is not self._local_ctx:
-            self._flash_status("Shuffle isn't available under Qobuz Connect yet")
+        if self._connect is not None and self._ctx is self._connect:
+            on = not self.connect_shuffle  # the server's; the echo updates it
+            self._connect.set_shuffle(on)
+            self._flash_status(f"Shuffle {'on' if on else 'off'} (Qobuz Connect)")
             return
         self.shuffle = not self.shuffle
         set_shuffle(self.shuffle)
         if self.shuffle:
             self._local_ctx.shuffle_upcoming()  # Up Next now; turning off leaves it as is
         self._flash_status(f"Shuffle {'on' if self.shuffle else 'off'}")
+
+    def action_cycle_repeat(self) -> None:
+        """`E`: repeat off → all → one → off."""
+        connect = self._connect is not None and self._ctx is self._connect
+        modes = REPEAT_MODES
+        current = self.connect_repeat if connect else self.repeat
+        mode = modes[(modes.index(current) + 1) % len(modes)]
+        label = {"off": "Repeat off", "all": "Repeat all", "one": "Repeat one"}[mode]
+        if connect and self._connect is not None:
+            self._connect.set_repeat(mode)  # the server's answer updates connect_repeat
+            self._flash_status(f"{label} (Qobuz Connect)")
+            return
+        self.repeat = mode
+        set_repeat(mode)
+        self._flash_status(label)
 
     def action_toggle_gapless(self) -> None:
         self.gapless = not self.gapless
@@ -1298,7 +1332,7 @@ class QobitApp(App[None]):
             # outright (restricted: no URL, no preview).
             self._flash_status(unplayable_notice(track, result))
             if self._cursor + 1 < len(self._timeline) or self.radio_mode:
-                self._advance_queue()
+                self._advance_queue(False)
             elif self._player.running:
                 self._player.stop()
 
@@ -1368,10 +1402,22 @@ class QobitApp(App[None]):
     # GaplessQueue holds the state and the logic; these are what it asks of the
     # app (GaplessHost).
 
+    def next_index(self, natural: bool = True) -> int | None:
+        """Where playback goes after the cursor: the same track (repeat-one,
+        at a natural end), the next, or the top of the list once it runs out
+        (repeat, which comes before endless radio). None: nothing."""
+        if self._cursor < 0 or not self._timeline:
+            return None
+        if natural and self.repeat == "one":
+            return self._cursor
+        if self._cursor + 1 < len(self._timeline):
+            return self._cursor + 1
+        return 0 if self.repeat != "off" else None
+
     def next_track(self) -> Track | None:
-        """The track after the cursor."""
-        i = self._cursor + 1
-        return self._timeline[i] if 0 <= i < len(self._timeline) else None
+        """The track that plays when this one ends."""
+        i = self.next_index()
+        return self._timeline[i] if i is not None else None
 
     @property
     def is_local(self) -> bool:
@@ -1390,7 +1436,8 @@ class QobitApp(App[None]):
     def step_to_next(self, track: Track, stream: StreamUrl) -> None:
         """mpv went on to ``track`` by itself: the cursor and the transport
         follow it (nothing to start)."""
-        self._cursor += 1
+        nxt = self.next_index()
+        self._cursor = nxt if nxt is not None else self._cursor + 1
         self._trim_history()
         self.queue_version += 1
         self._play_gen += 1

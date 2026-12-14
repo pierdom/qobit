@@ -302,7 +302,7 @@ def test_a_move_the_queue_no_longer_expects_plays_the_right_track_the_ordinary_w
     gapless, monkeypatch
 ):
     advanced: list[int] = []
-    monkeypatch.setattr(gapless.app, "_advance_queue", lambda: advanced.append(1))
+    monkeypatch.setattr(gapless.app, "_advance_queue", lambda *_: advanced.append(1))
 
     async def body():
         async with gapless.app.run_test(size=(120, 30)) as pilot:

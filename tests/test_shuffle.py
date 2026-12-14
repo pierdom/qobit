@@ -149,14 +149,22 @@ def test_the_tag_follows_the_setting_and_hides_under_connect(shuffled):
     _run(body)
 
 
-def test_under_connect_the_key_says_so_and_changes_nothing(shuffled):
+def test_under_connect_the_key_asks_the_server_and_leaves_the_setting(shuffled):
+    """The server owns the order there: S sends its shuffle switch (the
+    echo shows it), and the local setting stays as it was."""
+
     async def body():
         async with shuffled.app.run_test(size=(120, 30)):
             app = shuffled.app
-            app._connect = SimpleNamespace(active=True, session=SimpleNamespace(stop=lambda: None))
-            assert app.check_action("toggle_shuffle", ()) is False
+            sent: list[bool] = []
+            app._connect = SimpleNamespace(
+                active=True, session=SimpleNamespace(stop=lambda: None), set_shuffle=sent.append
+            )
+            assert app.check_action("toggle_shuffle", ()) is True
             app.action_toggle_shuffle()
-            assert app.shuffle is False
+            app.connect_shuffle = True  # the server's echo
+            app.action_toggle_shuffle()
+            assert sent == [True, False] and app.shuffle is False
 
     _run(body)
 

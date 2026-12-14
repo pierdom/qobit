@@ -222,6 +222,22 @@ def set_shuffle(value: bool) -> None:
     save(cfg)
 
 
+REPEAT_MODES = ("off", "all", "one")
+
+
+def get_repeat() -> str:
+    """Repeat: "off", "all" (the list starts over) or "one" (the track plays
+    again at its end; the next key still moves on)."""
+    mode = load().get("repeat", "off")
+    return mode if mode in REPEAT_MODES else "off"
+
+
+def set_repeat(mode: str) -> None:
+    cfg = load()
+    cfg["repeat"] = mode
+    save(cfg)
+
+
 def get_radio_mode() -> bool:
     return bool(load().get("radio_mode", False))
 
