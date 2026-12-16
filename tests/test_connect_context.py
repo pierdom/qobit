@@ -259,3 +259,76 @@ def test_the_switch_and_the_shown_mode_are_the_servers(ctx, monkeypatch):
     _mirror(ctx, [1, 2], current=0, autoplay=[88, 89], autoplay_mode=True)
     ctx.modes_changed()
     assert ctx.app.connect_autoplay is True and ctx.app.autoplay_count == 2
+
+
+# ── the mirror's tracks: known ones reused, the rest fetched in batches ──────
+
+
+class _CountingClient:
+    """track/get and track/getList, counted (the real client would go online)."""
+
+    def __init__(self, missing: set[int] = frozenset()):
+        self.single: list[str] = []
+        self.batches: list[list[int]] = []
+        self.missing = missing
+
+    async def get_track(self, track_id: str) -> dict:
+        self.single.append(track_id)
+        return {"id": int(track_id), "title": f"T{track_id}", "duration": 60}
+
+    async def get_tracks(self, ids: list[int]) -> list[dict]:
+        self.batches.append(list(ids))
+        return [{"id": i, "title": f"T{i}", "duration": 60} for i in ids if i not in self.missing]
+
+
+@pytest.fixture
+def real_tracks(ctx, monkeypatch):
+    """The ctx fixture with the real _track/_hydrate over a counting client."""
+    monkeypatch.undo()  # drops the fake _track (and the rest): set them back
+    monkeypatch.setattr(app_module, "MediaKeys", _NoOpMediaKeys)
+    for name in ("queue_load", "queue_insert", "queue_add", "queue_replace_upcoming"):
+        monkeypatch.setattr(ctx.renderer, name, lambda *a, _n=name: ctx.calls.append((_n, *a)))
+    client = _CountingClient()
+    monkeypatch.setattr(ctx.app, "_client", client)
+    return ctx, client
+
+
+def test_a_pick_from_a_list_rebuilds_without_asking_qobuz_again(real_tracks):
+    """Picking a song from a long list replaces the server queue; its echo
+    names the tracks by id. The mirror used to fetch each one again (8 at a
+    time): seconds with the old song still shown as playing."""
+    ctx, client = real_tracks
+    picked = [_track(i) for i in range(1, 301)]
+    asyncio.run(ctx.load(picked[0], picked[1:], 0.0))
+    _mirror(ctx, list(range(1, 301)), current=0)
+    assert client.single == [] and client.batches == []
+    assert ctx.app._timeline[ctx.app._cursor].id == "1" and len(ctx.app._timeline) == 300
+
+
+def test_a_queue_from_an_app_is_fetched_in_batches(real_tracks):
+    ctx, client = real_tracks
+    client.missing = {7}  # getList leaves one out: asked alone
+    _mirror(ctx, list(range(1, 121)), current=0)
+    assert [len(b) for b in client.batches] == [120]  # the client splits it by 50
+    assert client.single == ["7"] and len(ctx.app._timeline) == 120
+
+
+def test_the_client_asks_for_50_tracks_at_most_per_request(monkeypatch):
+    import httpx
+
+    from qobit.qobuz.client import QobuzClient
+
+    c = QobuzClient()
+    c._app_id = "app"
+    sent: list[list[int]] = []
+
+    async def send(method, url, **kw):
+        assert url.endswith("track/getList")
+        ids = kw["json"]["tracks_id"]
+        sent.append(ids)
+        body = {"tracks": {"items": [{"id": i} for i in ids]}}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(c, "_send", send)
+    got = asyncio.run(c.get_tracks(list(range(120))))
+    assert sorted(len(s) for s in sent) == [20, 50, 50] and len(got) == 120

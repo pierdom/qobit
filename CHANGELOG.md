@@ -25,6 +25,11 @@ workflow publishes to PyPI and creates the GitHub release from this entry.
 
 ### Fixed
 
+- Under Qobuz Connect, a song picked in qobit from a long list played at once
+  but the Playback list kept showing the old one as playing for several
+  seconds (6 s for 300 tracks): qobit fetched every track of the new queue
+  again, one by one. It now reuses the ones it sent and fetches the rest 50 at
+  a time.
 - Under Qobuz Connect, the next key replayed the track while the app had
   repeat-one on, and a repeat change made in an app wasn't always followed.
 

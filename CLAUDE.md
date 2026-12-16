@@ -152,6 +152,10 @@ Next row) sends `REORDER_TRACKS` and is refused while the server shuffles
 (`insert_after` counts in queue order, not play order); the next move waits
 for the mirror's rebuild (from the old order it named the wrong anchor). Mirror rows are distinct
 `Track` objects so remove-by-identity works; autoplay rows are read-only.
+The rebuild needs a `Track` per id: what qobit sends goes into the cache
+first (`_ids`), the rest comes from `client.get_tracks` (`track/getList`, 50
+per request), and only what that misses from `track/get`. One `track/get` per
+row made a 300-track pick show the old song as playing for 6 s.
 Transport actions check `self._ctx is not self._local_ctx` to go through the
 renderer. Protocol facts that each cost a bug:
 - `SET_STATE.current_track` reloads unless it names the item already held in

@@ -18,6 +18,7 @@ context object, so a second owner can exist without touching the readers:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import random
 import time
@@ -258,8 +259,14 @@ class ConnectPlayContext:
     # change. Index math uses the mirror (app._timeline/_cursor == server play
     # order), mapped to queue_item_ids through _item_ids.
 
-    @staticmethod
-    def _ids(tracks: list[Track]) -> list[int]:
+    def _ids(self, tracks: list[Track]) -> list[int]:
+        """The ids to send, and the tracks remembered: the server's echo names
+        them by id only, and the mirror rebuild then finds them here instead
+        of asking Qobuz for each again (that took seconds on a long list, with
+        the old track still shown as playing)."""
+        for t in tracks:
+            if str(t.id).isdigit():
+                self._tracks.setdefault(int(t.id), t)
         return [int(t.id) for t in tracks]
 
     def _upcoming(self, include_autoplay: bool = False) -> list[int]:
@@ -437,6 +444,21 @@ class ConnectPlayContext:
         # mustn't skip past it.
         return result in ("ok", "stale")
 
+    async def _hydrate(self, track_ids: list[int]) -> None:
+        """Fetch the tracks not known yet in batches (a queue started from an
+        app can hold hundreds); what a batch misses, ``_track`` asks alone."""
+        missing = list(dict.fromkeys(i for i in track_ids if i not in self._tracks))
+        if not missing:
+            return
+        try:
+            found = await self.app._client.get_tracks(missing)
+        except QobuzError:
+            return
+        for data in found:
+            with contextlib.suppress(KeyError, TypeError, ValueError):
+                track = Track.from_api(data)
+                self._tracks.setdefault(int(track.id), track)
+
     async def _track(self, track_id: int) -> Track | None:
         if track_id in self._tracks:
             return self._tracks[track_id]
@@ -477,6 +499,7 @@ class ConnectPlayContext:
         self._mirror_gen += 1
         gen = self._mirror_gen
         order = queue.play_order()
+        await self._hydrate([it.track_id for it in order])
         tracks = await asyncio.gather(*(self._track(it.track_id) for it in order))
         if gen != self._mirror_gen or not self.renderer.active:
             return
