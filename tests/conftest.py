@@ -143,6 +143,9 @@ class StubClient:
 
     user_id = _no_report  # play reporting: never reaches Qobuz
 
+    async def get_tracks(self, ids):
+        raise QobuzError("offline in tests")
+
     async def report_streaming_start(self, events):
         raise QobuzError("tests never report plays")
 

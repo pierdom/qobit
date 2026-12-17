@@ -79,6 +79,7 @@ def _print_login(prompt: LoginPrompt) -> None:
 
 
 _LOGIN_ENDPOINTS = ("oauth/callback", "user/login")
+_TRACK_LIST_MAX = 50  # track/getList refuses more ("No more than 50 tracks allowed")
 
 
 def _json(r: httpx.Response) -> Any:
@@ -335,6 +336,29 @@ class QobuzClient:
 
     async def get_track(self, track_id: str) -> dict:
         return await self._get("track/get", track_id=track_id)
+
+    async def get_tracks(self, track_ids: list[int]) -> list[dict]:
+        """Many tracks at once (``track/getList``, 50 per request, 4 requests at
+        a time). Tracks Qobuz doesn't return are left out; order not promised."""
+        if not self._app_id:
+            raise QobuzError("Not logged in to Qobuz")
+        sem = asyncio.Semaphore(4)
+
+        async def chunk(ids: list[int]) -> list[dict]:
+            async with sem:
+                r = await self._send(
+                    "POST",
+                    API_BASE + "track/getList",
+                    json={"tracks_id": ids},
+                    headers={"X-App-Id": self._app_id, **self._auth_headers()},
+                )
+                self._raise_for_status(r)
+                return (_json(r).get("tracks") or {}).get("items") or []
+
+        parts = [
+            track_ids[i : i + _TRACK_LIST_MAX] for i in range(0, len(track_ids), _TRACK_LIST_MAX)
+        ]
+        return [t for items in await asyncio.gather(*(chunk(p) for p in parts)) for t in items]
 
     async def get_dynamic_suggestions(
         self, listened_track_ids: list[int], analysed: list[dict], limit: int = 50
